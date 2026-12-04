@@ -5,12 +5,15 @@
 通道挡住，首帧是否出现没有证据。本文件记录已确认事实、已修项、剩余
 候选与恢复步骤，避免下一轮重复排查。
 
-## 1. 阻塞（持续 4 个 goal round）
+## 1. 阻塞（持续 6 个 goal round）
 
-- `mcp__phone__android_shell` 一直 `connectFailed`（backend=adb）。
-  无线调试会自行关闭；建议改用 Shizuku 后端。
+- `mcp__phone__android_shell` 多数轮次 `connectFailed`（backend=adb）；
+  第 6 轮变成 `locked`，`mcp__phone__open` 明确回「手机锁着屏，DSH 不在
+  锁屏状态下操作」。**手机锁屏是新的直接阻塞**，也解释了之前「无线调试
+  一会就自动关闭」—— HyperOS 锁屏后会收回调试授权。
+  保持屏幕解锁 / 常亮 / 充电能显著延长调试通道的存活。
 - 文件管理被系统标记为「安全窗口，禁止截屏/读取」，界面装包需 handoff
-  完成图案验证。
+  完成图案验证；`screen image:true` 读 ZEngine 前台同样被安全窗口拦。
 - Ubuntu proot 侧没有 adb 客户端，`127.0.0.1:5555` 未监听；
   `/sdcard/Android/data/<pkg>/files` 被 FUSE 挡住，读不到引擎日志。
 - 本机诊断（`mcp__phone__diagnostics` summary）显示屏幕/无障碍桥接
@@ -18,6 +21,24 @@
   connected），所以不是 DSH App 故障，断的只是 shell/ADB 后端。
 
 后果：诊断版 APK 装不上、启动不了、日志读不到。**不要声称画面已出。**
+
+## 1.1 用「进程存活且无异常」反推初始化链全部成功
+
+- `LOG_FATAL` 的 `fatalCallback` 会 `throw std::runtime_error`
+  （`LogSystem.h:113-130`），不是静默继续。`CreateSwapchain()` 里
+  `vkCreateSwapchainKHR` 失败会走 `LOG_FATAL` 并抛异常终止进程。
+- `CreateLogicalDevice()` 在 `!m_Headless` 时调用
+  `m_QueueIndices.present_family.value()`；若 surface 为 null / 没有 present
+  queue family，`FindQueueFamilies` 会让该 optional 为空，`.value()` 抛
+  `std::bad_optional_access` 终止进程。`vkGetDeviceQueue` 随后写入
+  `m_PresentQueue`（`VulkanRHI.cpp:1777`）。
+- 现场是**全黑但进程持续存活、无 fatal、无异常**，且日志曾显示
+  `All systems initialized successfully` / `ZPlayer: booted`。因此可以反推：
+  `m_Headless=false`、`m_Surface` 有效、present queue family 有效、
+  `m_PresentQueue` 有效、`vkCreateSwapchainKHR` 成功。
+  → 候选 2（headless）、候选 3（surface 为 null）基本排除；根因集中在
+  「acquire 持续 OUT_OF_DATE/SUBOPTIMAL 每帧 skip」或「present 成功但
+  swapchain image 内容全黑」。
 
 ## 2. 已确认的事实链（静态，来自源码）
 
@@ -99,6 +120,12 @@ present/swapchain 没把帧送到屏幕，而不是没有可渲染对象。
 | `d6d22b2a` | 一次性诊断日志：Headless probe / PrepareBeforePass state / HEADLESS skip / acquire OUT_OF_DATE / CreateVulkanSurface 结果 |
 | `2f8d5347` | `CreateSwapchain` 的 `compositeAlpha` 从硬编码 OPAQUE 改为按 `supportedCompositeAlpha` 选择（Android 驱动常不支持 OPAQUE，会让 swapchain 与 surface 不兼容 -> acquire 持续 OUT_OF_DATE） |
 | `53489501` | 诊断日志占位符改用 fmt `{}`（原 `%d` / `0x%x` 数值不会被替换） |
+| `5c4937b5` / `0986fa55` | 日志优先落 Ubuntu 可读的公共目录（两个候选 + 零回归回退） |
+| `bb2e5a08` | **首选根因修复**：`VK_SUBOPTIMAL_KHR` 不再被当成 OUT_OF_DATE 跳过整帧。旧代码重建 swapchain + NULL submit + `return RHI_SUCCESS(true)`，Android 驱动持续返回 SUBOPTIMAL 时每帧都 skip、`vkQueuePresentKHR` 永不执行 -> 永久全黑。SUBOPTIMAL 的 image 按规范仍可 present，改为继续走 `SubmitRendering`；OUT_OF_DATE 仍重建+跳过 |
+
+`bb2e5a08` 是对 §5 候选 1 的直接修复：它消除的是「SUBOPTIMAL 造成每帧
+skip」这一条具体路径。若真机日志仍显示 OUT_OF_DATE 每帧发生，则需要另查
+surface/swapchain 尺寸或 transform 不匹配的根源（重建后仍不匹配）。
 
 每轮均 `cmake --build build/android-arm64 --target ZGameAndroid` 零错误，
 APK 87 MB 对齐/验签 OK。诊断版 APK：
@@ -106,21 +133,27 @@ APK 87 MB 对齐/验签 OK。诊断版 APK：
 
 ## 5. 剩余候选（按优先级，装包后一次日志即可定案）
 
-1. `vkAcquireNextImageKHR` 持续 OUT_OF_DATE/SUBOPTIMAL ->
-   `PrepareBeforePass` 每帧返回 true -> `SubmitDrawLists` 提前 return ->
-   `vkQueuePresentKHR` 从不执行。诊断日志会打
-   `acquire returned OUT_OF_DATE/SUBOPTIMAL`。
-2. `m_Headless` 在 Initialize 时为 true -> 每帧 skip。诊断日志会打
-   `PrepareBeforePass: HEADLESS -- every frame is skipped` 和
-   `Headless probe: hostWindowHandle=0 headless=1`。
-3. `CreateVulkanSurface` 返回 VK_NOT_READY（ANativeWindow 晚到）-> surface
-   为 null。诊断日志会打 `CreateVulkanSurface failed! VkResult=...`。
-4. `vkQueuePresentKHR` 本身失败/OUT_OF_DATE（SwapLogic 重建循环）。
-5. 帧内容：skybox/tonemap 输出黑（已排除「场景空」，未排除输出链）。
+1. **首选（SUBOPTIMAL 分支已由 `bb2e5a08` 修复）**：`vkAcquireNextImageKHR`
+   持续 OUT_OF_DATE/SUBOPTIMAL -> `PrepareBeforePass` 每帧返回 true ->
+   `SubmitDrawLists` 提前 return -> `vkQueuePresentKHR` 从不执行。
+   旧日志 `acquire OUT_OF_DATE -- frame skipped` / `SUBOPTIMAL -- continuing`。
+   修复后 SUBOPTIMAL 帧会继续渲染并 present，只有 OUT_OF_DATE 仍跳过；
+   若日志显示 OUT_OF_DATE 每帧发生，需另查 surface/swapchain 尺寸或
+   transform 不匹配（重建后仍不匹配）。
+2. `vkQueuePresentKHR` 本身失败/OUT_OF_DATE（SwapLogic 重建循环）。
+3. 帧内容：skybox/tonemap/RP2 combine_ui 输出黑（已排除「场景空」、
+   「缺 pass」、「缺 swapchain 写入」，未排除渲染输出链本身）。
+4. （基本排除，见 §1.1）`m_Headless=true` / surface 为 null /
+   swapchain 创建失败 —— 这些都会抛异常终止进程，与「进程存活」矛盾。
+   诊断日志仍会打 `Headless probe: ...` / `CreateVulkanSurface ...` 以复核。
 
 ## 6. 恢复步骤（需要用户）
 
-**只需一步：把诊断版 APK 装上并启动一次。** 提交 `0986fa55` / `5c4937b5`
+**第 0 步（当前直接阻塞）：先解锁手机**，并保持屏幕常亮 / 充电。
+锁屏时 `android_shell` 返回 `locked`、`open` 拒绝操作，且 HyperOS 会
+收回无线调试授权；不解锁则下面什么都做不了。
+
+**然后只需一步：把诊断版 APK 装上并启动一次。** 提交 `0986fa55` / `5c4937b5`
 已让引擎在启动时探测公共目录，把 bqlog 的 `engine_*.log` 与 host log 落到
 Ubuntu 可读位置，因此**读日志不再依赖 ADB / Shizuku**：
 
