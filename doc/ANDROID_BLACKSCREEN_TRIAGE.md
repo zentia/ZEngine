@@ -175,6 +175,26 @@ Ubuntu 可读位置，因此**读日志不再依赖 ADB / Shizuku**：
 「安全窗口，禁止截屏/读取」），所以目视验证最好由你直接看手机屏幕，
 或恢复 shell 后用 `screencap`。
 
+## 6.1 第 7 轮：SUBOPTIMAL 修复的静态复核
+
+复核 `bb2e5a08` 是否引入信号量 / 帧索引问题（结论：链路自洽）：
+
+- `VK_SUBOPTIMAL_KHR` 是 **acquire 成功**：`m_ImageAvailableForRenderSemaphores
+  [m_CurrentFrameIndex]` 已 signal，`m_CurrentSwapchainImageIndex` 有效。
+  修复后继续走 `_vkBeginCommandBuffer` -> `draw_list.ExecuteAll()` ->
+  `SubmitRendering`：其 `vkQueueSubmit` wait 的正是该 semaphore，
+  `vkQueuePresentKHR` 随后 present，`m_CurrentFrameIndex` 在
+  `SubmitRendering` 末尾推进（`VulkanRHI.cpp:900`）。首尾一致。
+- 删掉的 NULL submit 本来就只为「跳过该帧时消耗 semaphore」而存在；
+  现在不跳帧了，删掉是正确的。
+- `VK_ERROR_OUT_OF_DATE_KHR` 时 acquire 失败、semaphore **未** signal，
+  返回 `RHI_SUCCESS`(true) 跳过该帧安全；帧索引不推进，下一帧复用同一
+  槽，`SubmitRendering` 里的 `_vkResetFences` 会 reset fence。
+- 残留（可接受）：若驱动持续 SUBOPTIMAL，swapchain 不重建，画面可能
+  尺寸/transform 不最优，但**能出画面**；真正需要时 resize 路径会重建。
+- 屏幕状态：第 7 轮 `mcp__phone__screen` 回「屏幕已关闭，DSH 只在亮屏、
+  解锁时操作手机」；公共日志目录仍不存在，说明包尚未装/启动。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
