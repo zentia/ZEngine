@@ -5,10 +5,14 @@ After the diagnostic APK is installed and ZEngine has been started once, run:
 
     python3 scripts/verify_android_frame.py
 
-It locates the engine log (written to a public dir by AndroidMain.cpp), pulls
-the one-shot Vulkan diagnostics out of it, quantitatively analyses the latest
-screencap via analyze_screencap.py, and prints a JSON verdict. This removes
-the manual grep/pixel round-trips that dominated the earlier rounds.
+It reads three sources:
+  * engine_*.log  - bqlog (async, flushed on shutdown)
+  * zengine-host.log - synchronous AndroidLog loop/frame counters
+  * zengine-frame-trace.log - synchronous worker-thread markers
+
+Then it walks the frame pipeline in order and reports the FIRST broken link:
+  loop -> ZPlayer_Tick -> RenderSystem::Tick -> SubmitRenderFrame ->
+  render thread -> RHI thread -> PrepareBeforePass -> vkQueuePresentKHR.
 
 Exit code: 0 = verdict produced, 2 = no log and no screencap found.
 """
@@ -26,8 +30,10 @@ LOG_ROOTS = [
     "/sdcard/Download/zengine-logs",
 ]
 SCREENCAP = "/sdcard/Download/DSH-Go/zengine-screen.png"
+FRAME_TRACE = "/sdcard/Download/DSH-Go/zengine-frame-trace.log"
 
-PATTERNS = {
+# Diagnostics in engine_*.log (bqlog).
+ENGINE_PATTERNS = {
     "headless_probe": r"Headless probe: hostWindowHandle=(\d+) headless=(\d+)",
     "prepare_state": r"PrepareBeforePass state: headless=(\d+) surface=(\d+) swapchain=(\d+)",
     "suboptimal_continuing": r"acquire SUBOPTIMAL -- continuing",
@@ -38,6 +44,24 @@ PATTERNS = {
     "composite_alpha": r"Swapchain compositeAlpha: supported=(\d+) chosen=(\d+)",
     "first_frame_presented": r"First frame presented \(swapchain (\d+)x(\d+)\)",
     "log_root": r"log root: (.+)",
+    "first_render_tick": r"RenderSystem: first Tick \(parallel=(\d+)\)",
+    "first_batch": r"SubmitRenderFrame: first batch has (\d+) commands",
+    "empty_batch": r"SubmitRenderFrame: render command queue EMPTY",
+    "render_thread_reached": r"RenderDispatchRHICommandsCmd: first Execute",
+    "rhi_thread_reached": r"RHISubmitDrawListsCmd: first Execute",
+    "rhi_null": r"RHISubmitDrawListsCmd: null rhi=(\d+) pipeline=(\d+)",
+}
+
+# Diagnostics in zengine-host.log (synchronous, no flush dependency).
+HOST_PATTERNS = {
+    "loop": r"loop #(\d+): window_ready=(\d+) paused=(\d+)",
+    "frame": r"frame #(\d+): ZPlayer_Tick rc=(-?\d+) window_ready=(\d+) paused=(\d+)",
+    "frame_quit": r"frame #(\d+): ZPlayer_Tick returned 0, quitting loop",
+}
+
+TRACE_MARKERS = {
+    "render_thread": "RenderDispatchRHICommandsCmd reached render thread",
+    "rhi_thread": "RHISubmitDrawListsCmd reached RHI thread",
 }
 
 
@@ -55,17 +79,24 @@ def find_logs():
     return sorted(found)
 
 
-def scan_logs(paths):
-    hits = {k: [] for k in PATTERNS}
-    for path in paths:
-        try:
-            text = open(path, "r", encoding="utf-8", errors="replace").read()
-        except OSError:
-            continue
-        for key, pat in PATTERNS.items():
-            for m in re.finditer(pat, text):
-                hits[key].append(m.group(0))
-    return hits
+def find_host_logs():
+    found = []
+    for root in LOG_ROOTS:
+        p = os.path.join(root, "zengine-host.log")
+        if os.path.isfile(p):
+            found.append(p)
+    return found
+
+
+def read_text(path):
+    try:
+        return open(path, "r", encoding="utf-8", errors="replace").read()
+    except OSError:
+        return ""
+
+
+def scan(text, patterns):
+    return {k: [m.group(0) for m in re.finditer(p, text)] for k, p in patterns.items()}
 
 
 def analyse_cap(path):
@@ -84,19 +115,53 @@ def analyse_cap(path):
     }
 
 
-def verdict(hits, cap):
-    presented = bool(hits["first_frame_presented"])
+def max_count(hits, key, group=1):
+    pattern = HOST_PATTERNS[key]
+    vals = []
+    for sample in hits.get(key, []):
+        m = re.search(pattern, sample)
+        if m:
+            vals.append(int(m.group(group)))
+    return max(vals) if vals else 0
+
+
+def verdict(eng, host, trace, cap):
+    presented = bool(eng.get("first_frame_presented"))
     if presented:
         return "PRESENT_OK: vkQueuePresentKHR accepted a frame; check the screencap for scene content."
-    if hits["headless_skip"]:
-        return "HEADLESS_SKIP: RHI came up headless, every frame skipped (no present)."
-    if hits["out_of_date_skip"]:
-        return "OUT_OF_DATE: acquire keeps returning OUT_OF_DATE; surface/swapchain mismatch after recreate."
-    if hits["suboptimal_continuing"]:
-        return "SUBOPTIMAL_FIX_ACTIVE: SUBOPTIMAL frames now continue; if still black, look at present itself."
+
+    # Walk the chain, first missing link wins.
+    loop_n = max_count(host, "loop")
+    if loop_n == 0:
+        return "NO_LOOP: no host loop counter - wrong APK installed, or app never entered android_main."
+    frame_n = max_count(host, "frame")
+    if host.get("frame_quit"):
+        return "TICK_RETURNED_0: ZPlayer_Tick returned 0 (TickOneFrame false / IsQuit) -> main loop exited."
+    if frame_n == 0:
+        return "NO_TICK: loop spun but g_window_ready stayed false -> ZPlayer_Tick never called (window lifecycle)."
+    if not eng.get("first_render_tick"):
+        return "NO_RENDER_TICK: ZPlayer_Tick ran but RenderSystem::Tick never reached (LogicalTick/renderer gating)."
+    if eng.get("empty_batch") and not eng.get("first_batch"):
+        return "EMPTY_RENDER_QUEUE: BuildRenderSystemFrameCommands produced no commands -> nothing dispatched."
+    if not eng.get("first_batch"):
+        return "NO_SUBMIT: RenderSystem::Tick reached but SubmitRenderFrame had no batch."
+    if not (eng.get("render_thread_reached") or trace.get("render_thread")):
+        return "RENDER_THREAD_STUCK: commands enqueued but render worker never executed them."
+    if not (eng.get("rhi_thread_reached") or trace.get("rhi_thread")):
+        return "RHI_THREAD_STUCK: render thread ran but RHI worker never consumed the batch."
+    if eng.get("rhi_null"):
+        return "RHI_NULL: RHISubmitDrawListsCmd saw null rhi/pipeline."
+    if not eng.get("prepare_state"):
+        return "NO_PREPARE: RHI thread ran but PrepareBeforePass never called."
+    if eng.get("headless_skip"):
+        return "HEADLESS_SKIP: RHI came up headless, every frame skipped."
+    if eng.get("out_of_date_skip"):
+        return "OUT_OF_DATE: acquire keeps returning OUT_OF_DATE."
+    if eng.get("suboptimal_continuing"):
+        return "SUBOPTIMAL_FIX_ACTIVE: SUBOPTIMAL frames continue now; present itself failed."
     if cap and cap["clear_color_like_pixels"] == 0 and cap["near_black_ratio"] > 0.95:
-        return "NO_PRESENT_EVIDENCE: screencap all black, no clear color; no diagnostic log yet."
-    return "INCONCLUSIVE: need the engine log from the diagnostic APK."
+        return "NO_PRESENT_EVIDENCE: prepare reached but no First frame presented; screencap still black."
+    return "INCONCLUSIVE: chain reached present but no verdict; inspect the raw logs."
 
 
 def main():
@@ -106,22 +171,54 @@ def main():
     args = ap.parse_args()
 
     roots = [args.log_dir] if args.log_dir else LOG_ROOTS
-    logs = find_logs() if not args.log_dir else [
-        os.path.join(dp, f) for dp, _d, fs in os.walk(args.log_dir)
-        for f in fs if f.startswith("engine_") and f.endswith(".log")
-    ]
-    hits = scan_logs(logs)
+    if args.log_dir:
+        logs = [os.path.join(dp, f) for dp, _d, fs in os.walk(args.log_dir)
+                for f in fs if f.startswith("engine_") and f.endswith(".log")]
+        hosts = [os.path.join(dp, f) for dp, _d, fs in os.walk(args.log_dir)
+                 for f in fs if f == "zengine-host.log"]
+    else:
+        logs = find_logs()
+        hosts = find_host_logs()
+
+    eng = {}
+    for p in logs:
+        for k, v in scan(read_text(p), ENGINE_PATTERNS).items():
+            eng.setdefault(k, []).extend(v)
+    host = {}
+    for p in hosts:
+        for k, v in scan(read_text(p), HOST_PATTERNS).items():
+            host.setdefault(k, []).extend(v)
+
+    trace_text = read_text(FRAME_TRACE)
+    trace = {k: (marker in trace_text) for k, marker in TRACE_MARKERS.items()}
     cap = analyse_cap(args.screencap)
+
+    def compact(hits):
+        return {k: {"count": len(v), "samples": v[:2]} for k, v in hits.items() if v}
 
     summary = {
         "log_roots_probed": roots,
         "log_files": logs,
-        "diagnostics": {k: {"count": len(v), "samples": v[:3]} for k, v in hits.items()},
+        "host_logs": hosts,
+        "frame_trace_file": FRAME_TRACE if trace_text else None,
+        "chain": {
+            "loop_max": max_count(host, "loop"),
+            "frame_max": max_count(host, "frame"),
+            "render_tick": bool(eng.get("first_render_tick")),
+            "first_batch": bool(eng.get("first_batch")),
+            "render_thread": bool(eng.get("render_thread_reached") or trace.get("render_thread")),
+            "rhi_thread": bool(eng.get("rhi_thread_reached") or trace.get("rhi_thread")),
+            "prepare": bool(eng.get("prepare_state")),
+            "present": bool(eng.get("first_frame_presented")),
+        },
+        "engine_diagnostics": compact(eng),
+        "host_diagnostics": compact(host),
+        "frame_trace": trace,
         "screencap": cap,
-        "verdict": verdict(hits, cap),
+        "verdict": verdict(eng, host, trace, cap),
     }
     print(json.dumps(summary, indent=2))
-    return 0 if (logs or cap) else 2
+    return 0 if (logs or cap or hosts) else 2
 
 
 if __name__ == "__main__":
