@@ -550,6 +550,34 @@ CopyNormalAndDepthImage）在 Android 均为 no-op，首帧路径上不再有
 点亮解锁手机完成。不再继续盲改代码（无真机反馈时边际收益为负，
 且有引入回归的风险）。
 
+## 6.12 第 19 轮：最终 APK 二进制完整性验证
+
+不再改代码，改从**最终 APK 的 .so** 反查修复是否真的编入（防止打包用旧库）：
+
+- `unzip -p <apk> lib/arm64-v8a/libZGameAndroid.so` 与
+  `build/android-arm64/bin/libZGameAndroid.so` 的 **sha256 完全一致**
+  (`256fb7d8...e09ba`)，证明 00:28 包用的是最新构建产物。
+- 关键字符串逐项 `[OK]`：`frame #` / `loop #`、
+  `TickSingleThreaded: first frame begin|completed`、
+  `ParticlePass: Android - skipping emitter init`、
+  `acquire SUBOPTIMAL -- continuing`、
+  `Swapchain compositeAlpha: supported`、
+  `Headless probe: hostWindowHandle`、`CreateVulkanSurface OK`、
+  `First frame presented`。
+- 符号表（`readelf -sW`）证明 Android 上粒子函数已全部 no-op：
+  `ParticlePass::Draw` / `Simulate` / `PreparePassData` /
+  `CopyNormalAndDepthImage` 各 **4 字节**（单条 `ret`），
+  `InitializeEmitters` 64 字节（一条 warning + ret）；
+  `EnsureAttachmentsInitialized` 被内联消除，
+  `spark.HDR` / 粒子纹理相关字符串计数 **0**。
+  即整条粒子懒加载链在 Android 构建里已被编译器彻底删除 ——
+  这也解释了 `skipping lazy attachments` 字符串不在 .so（死代码消除），
+  **不是修复没编入**。
+
+结论：代码侧与产物侧都已验证完毕；唯一剩余动作是装 00:28 版并真机
+复验首帧，物理上需要用户点亮解锁手机。连续多轮同一阻塞条件，
+按目标政策标记 blocked，等用户完成那一步后 resume。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
