@@ -103,6 +103,20 @@ def scan(text, patterns):
     return {k: [m.group(0) for m in re.finditer(p, text)] for k, p in patterns.items()}
 
 
+def last_launch(text, marker):
+    """Keep only the text after the LAST launch marker.
+
+    Both engine_*.log ("Engine log files:") and zengine-host.log ("log root: ")
+    are append-only across many installs/launches.  Mixing segments from an
+    older APK produced wrong verdicts (e.g. an old parallel=1 tail made a
+    single-thread run look like RENDER_THREAD_STUCK).
+    """
+    parts = text.split(marker)
+    if len(parts) <= 1:
+        return text
+    return marker + parts[-1]
+
+
 def analyse_cap(path):
     if not os.path.isfile(path):
         return None
@@ -141,7 +155,11 @@ def verdict(eng, host, trace, cap):
     frame_n = max_count(host, "frame")
     if host.get("frame_quit"):
         return "TICK_RETURNED_0: ZPlayer_Tick returned 0 (TickOneFrame false / IsQuit) -> main loop exited."
-    if frame_n == 0:
+    # In single-thread mode the host "frame #N" line is written AFTER
+    # ZPlayer_Tick returns; if the first frame stalls inside RenderSystem::Tick
+    # there is no frame line even though the tick definitely ran.  The engine
+    # log's "RenderSystem: first Tick" is the reliable proof in that case.
+    if frame_n == 0 and not eng.get("first_render_tick"):
         return "NO_TICK: loop spun but g_window_ready stayed false -> ZPlayer_Tick never called (window lifecycle)."
     if not eng.get("first_render_tick"):
         return "NO_RENDER_TICK: ZPlayer_Tick ran but RenderSystem::Tick never reached (LogicalTick/renderer gating)."
@@ -155,7 +173,6 @@ def verdict(eng, host, trace, cap):
         m = re.search(r"parallel=(\d+)", sample)
         if m:
             parallel = (m.group(1) != "0")
-            break
     if not parallel:
         if eng.get("rhi_null"):
             return "RHI_NULL: SubmitDrawLists saw null rhi/pipeline."
@@ -205,14 +222,17 @@ def main():
 
     eng = {}
     for p in logs:
-        for k, v in scan(read_text(p), ENGINE_PATTERNS).items():
+        seg = last_launch(read_text(p), "Engine log files:")
+        for k, v in scan(seg, ENGINE_PATTERNS).items():
             eng.setdefault(k, []).extend(v)
     host = {}
     for p in hosts:
-        for k, v in scan(read_text(p), HOST_PATTERNS).items():
+        seg = last_launch(read_text(p), "log root: ")
+        for k, v in scan(seg, HOST_PATTERNS).items():
             host.setdefault(k, []).extend(v)
 
-    trace_text = read_text(FRAME_TRACE)
+    # frame-trace is append-only too; only the last "begin" matters.
+    trace_text = last_launch(read_text(FRAME_TRACE), "TickSingleThreaded first frame begin")
     trace = {k: (marker in trace_text) for k, marker in TRACE_MARKERS.items()}
     cap = analyse_cap(args.screencap)
 
