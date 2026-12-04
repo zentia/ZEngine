@@ -520,9 +520,13 @@ namespace
 extern "C" void android_main(struct android_app* app)
 {
     // Put every engine log on external storage.  LogSystem (bqlog) derives its
-    // directory from XDG_STATE_HOME on Linux/Android, and that path is visible
-    // from the Ubuntu proot side as /sdcard/Android/data/<pkg>/files.  Without
-    // this the boot log only goes to logcat, which is unreliable on this device.
+    // directory from XDG_STATE_HOME on Linux/Android.  externalDataPath lives
+    // under /sdcard/Android/data, which Android 11+ hides from other UIDs, so
+    // the Ubuntu proot side cannot read those logs.  Prefer the shared
+    // /sdcard/Download/DSH-Go/ tree when the app is allowed to write there;
+    // that keeps engine_*.log readable from Ubuntu without any ADB/shell
+    // access.  Falling back to externalDataPath preserves the old behaviour on
+    // devices where scoped storage blocks the public directory (zero regression).
     std::string ext_dir;
     if (app->activity != nullptr && app->activity->externalDataPath != nullptr &&
         app->activity->externalDataPath[0] != '\0')
@@ -535,8 +539,27 @@ extern "C" void android_main(struct android_app* app)
     }
     std::error_code ec;
     std::filesystem::create_directories(ext_dir, ec);
-    setenv("XDG_STATE_HOME", ext_dir.c_str(), 1);
-    g_host_log_path = ext_dir + "/zengine-host.log";
+
+    std::string log_root = ext_dir;
+    {
+        const std::string public_root = "/sdcard/Download/DSH-Go/zengine-logs";
+        std::error_code probe_ec;
+        std::filesystem::create_directories(public_root, probe_ec);
+        if (!probe_ec)
+        {
+            const std::string probe_file = public_root + "/.write_probe";
+            if (FILE* f = std::fopen(probe_file.c_str(), "w"); f != nullptr)
+            {
+                std::fclose(f);
+                std::filesystem::remove(probe_file, probe_ec);
+                log_root = public_root;
+            }
+        }
+    }
+
+    setenv("XDG_STATE_HOME", log_root.c_str(), 1);
+    g_host_log_path = log_root + "/zengine-host.log";
+    AndroidLog(ANDROID_LOG_INFO, "log root: %s", log_root.c_str());
 
     app->onAppCmd      = OnAppCmd;
     app->onInputEvent  = OnInputEvent;
