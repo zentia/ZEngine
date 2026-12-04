@@ -491,6 +491,28 @@ queue-submit/wait-fence；`vkAllocateDescriptorSets` 失败后
 **当前状态**：手机屏幕关闭（`screen` 回「屏幕已关闭」），00:24 版未装，
 首帧仍无真机证据。已发手机通知说明最后一步。目标保持 active。
 
+## 6.10 第 17 轮：补掉粒子路径最后一个无限等待卡点
+
+继续静态核查首帧路径，发现 `RenderPipelineBase::
+AdvanceParticlesAfterDraw()`（每帧、`SubmitRendering` 之后）会调
+`ParticlePass::CopyNormalAndDepthImage()`，其**第一行**是
+`m_Rhi->WaitForFencesPFN(1, ..., RHI_TRUE, UINT64_MAX)`（无限等待），
+并使用 `m_CopyCommandBuffer` / 拷贝用 image —— 这些在
+`InitializeEmitters` 被跳过后**从未初始化**。也就是说即使 `Draw` /
+`Simulate` / `PreparePassData` 都 no-op，粒子仍会通过这个每帧入口
+让首帧永久卡住（与 00:14 日志「first Tick 后停住、无 frame #1」
+一致）。
+
+修复（`0a17a519`）：`CopyNormalAndDepthImage()` 在 Android 上早退。
+至此粒子 pass 的**全部 6 个入口**（EnsureAttachmentsInitialized /
+InitializeEmitters / Draw / Simulate / PreparePassData /
+CopyNormalAndDepthImage）在 Android 均为 no-op，首帧路径上不再有
+未初始化资源、未分配 descriptor、无限 fence 等待或未捕获 throw。
+编译、验签通过，APK 00:28；headless ZEditor 桌面链无回归（§6.9）。
+
+**当前状态**：手机屏幕关闭，00:28 版未装，首帧仍无真机证据。
+目标保持 active，等用户点亮解锁后完成最后一步复验。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
