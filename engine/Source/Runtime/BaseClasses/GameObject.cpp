@@ -9,6 +9,7 @@
 #include "Runtime/Function/Framework/Component/Script/TypeScriptComponent.h"
 #include "Runtime/Function/Framework/Component/Transform/Transform.h"
 #include "Runtime/Function/Framework/Level/Level.h"
+#include "Runtime/Function/Framework/Message/GameObjectMessages.h"
 #include "Runtime/Function/Framework/World/WorldManager.h"
 #include "Runtime/Resource/Asset/AssetManager.h"
 #include "Runtime/Resource/Prefab/PrefabUtility.h"
@@ -60,6 +61,20 @@ void GameObject::Tick(float delta_time)
     if (!IsActiveInHierarchy())
     {
         return;
+    }
+
+    // Unity: Start() runs exactly once, just before the first Update, and only
+    // while the component is active+enabled.  Kept OUTSIDE the tick whitelist
+    // below: Start is a lifecycle hook, not a per-frame callback, so an
+    // editor-only whitelist must not suppress it forever.  A component disabled
+    // at load keeps its Start pending until it becomes enabled.
+    for (auto& component : m_Components)
+    {
+        Component* component_ptr = static_cast<Component*>(component);
+        if (component_ptr != nullptr)
+        {
+            component_ptr->TryInvokeStart(component_ptr->isEnabled());
+        }
     }
 
     for (auto& component : m_Components)
@@ -355,6 +370,61 @@ void GameObject::addComponent(Component* component)
     m_Components.emplace_back(component);
 }
 
+bool GameObject::SupportsMessage(const MessageIdentifier& message) const
+{
+    // Unity: non-optimized messages bypass the supported-messages mask and are
+    // always dispatched.  kDidAddComponent / kDidRemoveComponent are in this
+    // category; a mask of 0 means "no bit reserved", not "nobody listens".
+    const MessageIdentifier::OptimizedMessageMask mask = message.GetOptimizedMask();
+    if (mask == 0)
+    {
+        return true;
+    }
+    return (m_SupportedMessages & mask) != 0;
+}
+
+void GameObject::RecalculateSupportedMessages()
+{
+    MessageIdentifier::OptimizedMessageMask supported = 0;
+    for (auto& component_ptr : m_Components)
+    {
+        Component* component = static_cast<Component*>(component_ptr);
+        if (component != nullptr)
+        {
+            supported |= component->CalculateSupportedMessages();
+        }
+    }
+    m_SupportedMessages = supported;
+}
+
+int GameObject::SendEngineMessage(const MessageIdentifier& message, void* payload)
+{
+    if (!SupportsMessage(message))
+    {
+        return 0;
+    }
+
+    const bool skip_disabled =
+        (message.GetOptions() & MessageIdentifier::kDontSendToDisabled) != 0;
+
+    int delivered = 0;
+    for (auto& component_ptr : m_Components)
+    {
+        Component* component = static_cast<Component*>(component_ptr);
+        if (component == nullptr)
+        {
+            continue;
+        }
+        if (skip_disabled && !component->isEnabled())
+        {
+            continue;
+        }
+        component->OnEngineMessage(message, payload);
+        ++delivered;
+    }
+    return delivered;
+}
+
 void GameObject::EnsureTransformIsFirst()
 {
     // 只交换，不重排：把主 Transform 与 index 0 对调，其余组件的相对顺序保持
@@ -445,6 +515,12 @@ void GameObject::NotifyActiveChanged()
         if (component_ptr != nullptr)
         {
             component_ptr->OnOwnerActiveChanged(active_in_hierarchy);
+            // Unity: OnEnable/OnDisable follow the composite
+            // (activeInHierarchy && component.enabled) state.  The shared
+            // LifecycleEnabledState de-duplicates against the load queue's
+            // OnEnable pass, so a freshly loaded scene fires OnEnable once.
+            component_ptr->NotifyLifecycleEnabled(active_in_hierarchy &&
+                                                 component_ptr->isEnabled());
         }
     }
 
@@ -1115,6 +1191,8 @@ Component* GameObject::AddComponentByTypeName(const std::string& component_type_
     // AudioSourceComponent 在没跑过它之前被访问会崩或静默失效。
     component->PostLoadResource(this);
     addComponent(component);
+    RecalculateSupportedMessages();
+    SendEngineMessage(kDidAddComponent, component);
 
     LOG_INFO(ZObject, "GameObject '{}': added component '{}'", GetName().c_str(), component_type_name.c_str());
     return component;

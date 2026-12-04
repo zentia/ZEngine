@@ -2,6 +2,10 @@
 #include "Runtime/BaseClasses/ImmediatePtr.h"
 #include "Runtime/BaseClasses/Object.h"
 #include "Runtime/Core/Serialize/SerializeUtility.h"
+#include "Runtime/Function/Framework/Message/MessageIdentifier.h"
+#include "Runtime/Function/Framework/Lifecycle/AwakeFromLoadQueue.h"
+#include "Runtime/Function/Framework/Lifecycle/LifecycleEnabledState.h"
+#include "Runtime/Function/Framework/Lifecycle/StartGate.h"
 
 #include <EASTL/string.h>
 
@@ -78,9 +82,129 @@ protected:
     ZPROPERTY()
     bool m_Enabled {true};
 
+    /// 运行时状态，不参与序列化（不是 ZPROPERTY）：每次加载重新推导。
+    LifecycleEnabledState m_LifecycleEnabled;
+    StartGate m_StartGate;
+
 public:
     Component() = default;
     virtual ~Component() = default;
+
+    /// Unity: GameObject's Component::CalculateSupportedMessages().
+    /// Return the OR of GetOptimizedMask() for every typed message this
+    /// component handles.  GameObject ORs these into its m_SupportedMessages so
+    /// optimized broadcasts can be skipped entirely when nobody listens.
+    /// Non-optimized messages (mask 0) never consult this mask.
+    virtual MessageIdentifier::OptimizedMessageMask CalculateSupportedMessages() const { return 0; }
+
+    /// Unity: Component::SendMessageAny() dispatch.  GameObject calls this for
+    /// every attached component when a typed engine message is sent.  Default
+    /// is a no-op so existing components are unaffected.
+    virtual void OnEngineMessage(const MessageIdentifier& message, void* payload)
+    {
+        (void)message;
+        (void)payload;
+    }
+
+    // ---- Unity 生命周期（Phase 2）--------------------------------------
+    //
+    // Unity: Object::AwakeFromLoad(mode) 由 AwakeFromLoadQueue 按队列调度，
+    // MonoBehaviour 再走 Awake -> OnEnable -> Start 三阶段。ZEngine 这里给出
+    // 同名虚钩子，由 Level::LoadObjectGraph 在整个对象图建立后统一调度。
+    //
+    // ⚠️ 与 PostLoadResource 是**两条独立路径**：PostLoadResource 必须在组件
+    // 挂上 GameObject 时立即执行（多个组件靠它绑定 m_ParentObject、解析资源
+    // 路径），不能挪进延迟队列。下面四个钩子默认空实现，现有组件零影响。
+
+    /// Unity: ExecutionOrderManager 的默认队列。组件可覆写声明自己的队列
+    /// （Rigidbody 先于 Collider、脚本最后）。ZEngine 用组件覆写代替 Unity 的
+    /// 全局类型注册表，语义等价但不需要在静态初始化期注册类型。
+    virtual AwakeQueueIndex GetAwakeQueue() const { return kComponentQueue; }
+
+    /// Unity: Object::AwakeFromLoad(AwakeFromLoadMode)。加载期第一趟。
+    virtual void AwakeFromLoad(AwakeFromLoadMode mode) { (void)mode; }
+    /// Unity: MonoBehaviour::Awake()。
+    virtual void Awake() {}
+    /// Unity: MonoBehaviour::OnEnable()。第二趟（由统一状态机去重后触发）。
+    virtual void OnEnable() {}
+    /// Unity: MonoBehaviour::OnDisable()。合成启用状态变为 false 时触发。
+    virtual void OnDisable() {}
+    /// Unity: MonoBehaviour::Start()。第三趟。
+    virtual void Start() {}
+    /// Unity: GameObject.cpp:118 的 WillDestroyComponent() / OnDestroy()。
+    /// Level::Unload 在清对象表之前对每个组件调用一次。
+    virtual void OnDestroy() {}
+
+    /// 统一的 OnEnable/OnDisable 入口：加载队列（Phase 2）与
+    /// GameObject::NotifyActiveChanged（激活态变化）都走这里，由
+    /// m_LifecycleEnabled 去重，避免加载期双重 OnEnable。
+    void NotifyLifecycleEnabled(bool enabled)
+    {
+        bool hook_enabled = false;
+        if (!m_LifecycleEnabled.Notify(enabled, hook_enabled))
+        {
+            return;
+        }
+        if (hook_enabled)
+        {
+            OnEnable();
+        }
+        else
+        {
+            OnDisable();
+        }
+    }
+
+    bool IsLifecycleEnabledNotified() const { return m_LifecycleEnabled.IsNotified(); }
+
+    /// Unity: Start() 延迟到首帧。加载队列只 MarkStartPending()；
+    /// GameObject::Tick 每帧调用 TryInvokeStart(composite_enabled)，
+    /// 由 StartGate 保证只触发一次、且只在启用状态下触发。
+    void MarkStartPending() { m_StartGate.MarkPending(); }
+
+    bool TryInvokeStart(bool composite_enabled)
+    {
+        if (!m_StartGate.TryInvoke(composite_enabled))
+        {
+            return false;
+        }
+        Start();
+        return true;
+    }
+
+    bool IsStartCalled() const { return m_StartGate.IsCalled(); }
+
+    /// AwakeFromLoadQueue 的回调桥：把 (phase, mode) 转发到上面的虚函数。
+    static void InvokeLifecycleThunk(void* user, LifecyclePhase phase, AwakeFromLoadMode mode)
+    {
+        Component* component = static_cast<Component*>(user);
+        if (component == nullptr)
+        {
+            return;
+        }
+        switch (phase)
+        {
+        case LifecyclePhase::kAwake:
+            component->AwakeFromLoad(mode);
+            component->Awake();
+            break;
+        case LifecyclePhase::kOnEnable:
+            component->NotifyLifecycleEnabled(true);
+            break;
+        case LifecyclePhase::kStart:
+            // Unity: Start is deferred to the first eligible Update, not run
+            // during load.  StartGate is consumed by GameObject::Tick.
+            component->MarkStartPending();
+            break;
+        default:
+            break;
+        }
+    }
+
+    /// AwakeFromLoadQueue 的存活检查：Unity 允许在 Awake / OnEnable 里销毁对象
+    /// （GameObject.cpp:514 的注释），所以队列在派发每一轮前必须确认 item 的
+    /// Object 还在 ObjectManager 的 InstanceID 表里。实现在 Component.cpp。
+    static bool IsLifecycleItemAlive(void* user);
 
     // Instantiating the component after definition loaded
     virtual void PostLoadResource(GameObject* parent_object) { m_ParentObject = parent_object; }
@@ -308,7 +432,11 @@ public:
     ZFUNCTION()
     virtual bool isEnabled() const { return m_Enabled; }
     ZFUNCTION()
-    virtual void SetEnabled(bool enabled) { m_Enabled = enabled; }
+    /// Implemented in Component.cpp: needs the full GameObject definition to
+    /// recompute the (activeInHierarchy && enabled) composite state and fire
+    /// OnEnable / OnDisable through NotifyLifecycleEnabled().  Unity fires those
+    /// hooks when the `enabled` checkbox toggles too, not only on SetActive.
+    virtual void SetEnabled(bool enabled);
 
     bool m_TickInEditorMode {false};
 

@@ -4,6 +4,7 @@
 #include "Runtime/BaseClasses/Object.h"
 #include "Runtime/Core/Serialize/TransferFunctions/SerializeTransfer.h"
 #include "Runtime/Function/Framework/Component/Component.h"
+#include "Runtime/Function/Framework/Message/GameObjectMessages.h"
 #include "Runtime/Function/Framework/Object/ObjectIdAllocator.h"
 #include "Runtime/Function/Framework/TagLayer/TagLayerManager.h"
 
@@ -120,6 +121,21 @@ public:
     /// ⚠️ 只在**变化**的那一帧发一次（派发方负责比较上一帧），与
     /// `OnMouseEnter`/`OnMouseExit` 同一类，不是每帧一次的 `OnMouseOver`。
     virtual void BroadcastVisibilityChange(bool visible);
+
+    /// Unity: GameObject::SupportsMessage().  Non-optimized messages (mask 0)
+    /// are always dispatched; optimized ones need a matching bit in
+    /// m_SupportedMessages.
+    bool SupportsMessage(const MessageIdentifier& message) const;
+
+    /// Unity: GameObject::SetSupportedMessagesDirty() / GetSupportedMessages().
+    /// OR the CalculateSupportedMessages() of every attached component.
+    void RecalculateSupportedMessages();
+
+    /// Unity: GameObject::SendMessageAny() (typed engine-internal channel).
+    /// Dispatches OnEngineMessage to each attached component, honouring
+    /// kDontSendToDisabled and the optimized mask.  Returns the delivery count.
+    /// Script-facing string SendMessage stays separate, as in Unity.
+    int SendEngineMessage(const MessageIdentifier& message, void* payload = nullptr);
 
     bool load(const GameObject& object_instance_res);
     void save(GameObject& out_object_instance_res);
@@ -486,6 +502,8 @@ public:
             if (static_cast<Component*>(*it) == component)
             {
                 m_Components.erase(it);
+                RecalculateSupportedMessages();
+                SendEngineMessage(kDidRemoveComponent, component);
                 return true;
             }
         }
@@ -543,6 +561,10 @@ protected:
     // we have to use the ReflectionPtr due to that the components need to be reflected
     // in editor, and it's polymorphism
     std::vector<ImmediatePtr<Component>> m_Components;
+
+    /// Unity: GameObject::m_SupportedMessages.  Not serialized -- it is derived
+    /// from the live component set on every add/remove.
+    MessageIdentifier::OptimizedMessageMask m_SupportedMessages {0};
 
 private:
     template<typename TransferFunction>

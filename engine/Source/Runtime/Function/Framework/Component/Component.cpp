@@ -20,8 +20,43 @@
 #include "Runtime/Function/Framework/Component/Component.h"
 
 #include "Runtime/BaseClasses/GameObject.h"
+#include "Runtime/BaseClasses/ObjectManager.h"
 #include "Runtime/Function/Framework/Component/Transform/Transform.h"
 #include "Runtime/Function/Framework/TagLayer/TagLayerManager.h"
+
+void Component::SetEnabled(bool enabled)
+{
+    if (m_Enabled == enabled)
+    {
+        return;
+    }
+    m_Enabled = enabled;
+
+    // Unity: toggling the `enabled` checkbox also changes the composite
+    // (activeInHierarchy && enabled) state and drives OnEnable / OnDisable.
+    // This lives in the .cpp because Component.h only forward-declares
+    // GameObject and cannot call IsActiveInHierarchy().
+    const bool composite_active = (m_ParentObject != nullptr) &&
+                                  m_ParentObject->IsActiveInHierarchy() &&
+                                  m_Enabled;
+    NotifyLifecycleEnabled(composite_active);
+}
+
+bool Component::IsLifecycleItemAlive(void* user)
+{
+    Component* component = static_cast<Component*>(user);
+    if (component == nullptr)
+    {
+        return false;
+    }
+    ObjectManager* manager = GET_SYSTEM(ObjectManager);
+    if (manager == nullptr)
+    {
+        // Cannot decide (e.g. very early boot); let the thunk handle the item.
+        return true;
+    }
+    return manager->IDToPointer(component->GetInstanceID()) == component;
+}
 
 Transform* Component::GetTransform() const
 {

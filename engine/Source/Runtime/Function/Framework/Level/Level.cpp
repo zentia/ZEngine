@@ -18,6 +18,7 @@
 #include "Runtime/Function/Framework/Component/Transform/Transform.h"
 #include "Runtime/Function/Framework/Component/Transform/TransformChangeDispatch.h"
 #include "Runtime/Function/Framework/Component/Transform/TransformSceneRoots.h"
+#include "Runtime/Function/Framework/Lifecycle/AwakeFromLoadQueue.h"
 
 #include <algorithm>
 #include <atomic>
@@ -304,6 +305,33 @@ bool Level::LoadObjectGraph(const std::vector<std::pair<int64_t, Object*>>& entr
         }
     }
 
+    // Unity: AwakeFromLoadQueue -- dispatch component lifecycle only after the
+    // whole live object graph exists.  PostLoadResource already ran eagerly
+    // while each component was attached (several components depend on that
+    // immediate timing), so this queue is a separate, additive pass.  All new
+    // lifecycle hooks default to no-ops, so existing components are unaffected.
+    AwakeFromLoadQueue awake_queue;
+    for (const auto& object_pair : m_Gobjects)
+    {
+        GameObject* game_object = object_pair.second.get();
+        if (game_object == nullptr)
+        {
+            continue;
+        }
+        for (auto& component_ptr : game_object->getComponents())
+        {
+            Component* component = static_cast<Component*>(component_ptr);
+            if (component == nullptr)
+            {
+                continue;
+            }
+            awake_queue.Add(component, &Component::InvokeLifecycleThunk,
+                            static_cast<int>(component->GetAwakeQueue()),
+                            &Component::IsLifecycleItemAlive);
+        }
+    }
+    awake_queue.DispatchAll(AwakeFromLoadMode::kDefault);
+
     m_IsLoaded = true;
     m_IsDirty = false;
     RebuildAllTransformHierarchies();
@@ -324,6 +352,28 @@ void Level::Unload()
         on_unloading(*this);
     }
     FlushRenderDeletes();
+
+    // Unity: GameObject.cpp:110-118 iterates every component and calls
+    // WillDestroyComponent() before tearing the object down.  Do this while
+    // the live object table is still intact, before clear().  All new hooks
+    // default to no-ops, so existing unload behaviour is unchanged.
+    for (const auto& object_pair : m_Gobjects)
+    {
+        GameObject* game_object = object_pair.second.get();
+        if (game_object == nullptr)
+        {
+            continue;
+        }
+        for (auto& component_ptr : game_object->getComponents())
+        {
+            Component* component = static_cast<Component*>(component_ptr);
+            if (component != nullptr)
+            {
+                component->OnDestroy();
+            }
+        }
+    }
+
     clear();
     BumpLoadSerial();
     LOG_INFO(ZLevel, "unload level: {}", m_LevelResUrl.c_str());
