@@ -49,6 +49,14 @@ void ParticleEmitterBufferBatch::FreeUpBatch(RHI* rhi)
 
 void ParticlePass::CopyNormalAndDepthImage()
 {
+#if defined(__ANDROID__)
+    // Called every frame from RenderPipelineBase::AdvanceParticlesAfterDraw().
+    // With emitters skipped, m_CopyCommandBuffer / the copy images are never
+    // set up, and this function starts with WaitForFencesPFN(..., UINT64_MAX)
+    // - an infinite wait that would stall the first frame again.  Particles
+    // are disabled on Android, so skip the whole copy.
+    return;
+#endif
     uint8_t index = (m_Rhi->GetCurrentFrameIndex() + m_Rhi->GetMaxFramesInFlight() - 1) % m_Rhi->GetMaxFramesInFlight();
 
     m_Rhi->WaitForFencesPFN(1, &(m_Rhi->GetFenceList()[index]), RHI_TRUE, UINT64_MAX);
