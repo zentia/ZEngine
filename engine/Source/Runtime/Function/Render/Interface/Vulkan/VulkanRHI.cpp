@@ -280,7 +280,12 @@ bool VulkanRHI::Initialize()
     // GetMainWindow() is always null there, which used to force headless mode
     // (no swapchain, no present queue) and produce a black screen.
     // Matches DX12RHI / MetalRHI, which already key off GetNativeWindowHandle().
-    m_Headless = (GET_SYSTEM(WindowSystem)->GetNativeWindowHandle() == nullptr);
+    void* host_window_handle = GET_SYSTEM(WindowSystem)->GetNativeWindowHandle();
+    m_Headless = (host_window_handle == nullptr);
+    LOG_INFO(ZVulkan,
+             "Headless probe: hostWindowHandle={} headless={} (decided once here, before CreateInstance)",
+             static_cast<int>(host_window_handle != nullptr),
+             static_cast<int>(m_Headless));
     if (m_Headless)
     {
         LOG_INFO(ZVulkan, "headless mode: no main window, skipping surface/swapchain/present queue");
@@ -706,10 +711,33 @@ void VulkanRHI::ResetCommandPool()
 
 bool VulkanRHI::PrepareBeforePass(std::function<void()> passUpdateAfterRecreateSwapchain)
 {
+    // One-shot boot diagnostic: on a black screen we need to know whether this
+    // frame is being skipped because the RHI came up headless (no surface /
+    // swapchain / present queue) or because acquire kept reporting OUT_OF_DATE.
+    // Both make SubmitDrawLists return before SubmitRendering, so vkQueuePresent
+    // never runs and "First frame presented" is never logged.
+    static bool s_logged_prepare_state = false;
+    if (!s_logged_prepare_state)
+    {
+        s_logged_prepare_state = true;
+        LOG_INFO(ZVulkan,
+                 "PrepareBeforePass state: headless={} surface={} swapchain={}",
+                 static_cast<int>(m_Headless),
+                 static_cast<int>(m_Surface != VK_NULL_HANDLE),
+                 static_cast<int>(m_Swapchain != VK_NULL_HANDLE));
+    }
+
     // 无头模式没有 swapchain，无从 acquire 交换链图。离屏路径（Nanite）不走这里，
     // 走 BeginSingleTimeCommands。直接返回成功，让调用方继续（它自己管理离屏 target）。
     if (m_Headless)
     {
+        static bool s_logged_headless_skip = false;
+        if (!s_logged_headless_skip)
+        {
+            s_logged_headless_skip = true;
+            LOG_WARNING(ZVulkan,
+                        "PrepareBeforePass: HEADLESS -- every frame is skipped, vkQueuePresentKHR will never run");
+        }
         return RHI_SUCCESS;
     }
 
@@ -720,6 +748,19 @@ bool VulkanRHI::PrepareBeforePass(std::function<void()> passUpdateAfterRecreateS
                               m_ImageAvailableForRenderSemaphores[m_CurrentFrameIndex],
                               VK_NULL_HANDLE,
                               &m_CurrentSwapchainImageIndex);
+
+    if (VK_ERROR_OUT_OF_DATE_KHR == acquire_image_result ||
+        VK_SUBOPTIMAL_KHR == acquire_image_result)
+    {
+        static bool s_logged_acquire_skip = false;
+        if (!s_logged_acquire_skip)
+        {
+            s_logged_acquire_skip = true;
+            LOG_WARNING(ZVulkan,
+                        "PrepareBeforePass: acquire returned OUT_OF_DATE/SUBOPTIMAL ({}) -- frame skipped, swapchain recreated",
+                        static_cast<int>(acquire_image_result));
+        }
+    }
 
     if (VK_ERROR_OUT_OF_DATE_KHR == acquire_image_result)
     {
@@ -1350,7 +1391,14 @@ void VulkanRHI::CreateWindowSurface()
     VkResult result = CreateVulkanSurface(m_Instance, window, &m_Surface);
     if (result != VK_SUCCESS)
     {
-        LOG_ERROR(ZVulkan, "CreateVulkanSurface failed! VkResult=%d", static_cast<int>(result));
+        // VK_NOT_READY here means the ANativeWindow had not arrived when the RHI
+        // initialized: m_Surface stays null and CreateSwapchain() cannot present.
+        LOG_ERROR(ZVulkan, "CreateVulkanSurface failed! VkResult=%d (VK_NOT_READY=%d)",
+                  static_cast<int>(result), static_cast<int>(VK_NOT_READY));
+    }
+    else
+    {
+        LOG_INFO(ZVulkan, "CreateVulkanSurface OK: VkSurfaceKHR created");
     }
 }
 
