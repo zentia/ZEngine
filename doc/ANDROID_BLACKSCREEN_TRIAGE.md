@@ -170,10 +170,23 @@ Ubuntu 可读位置，因此**读日志不再依赖 ADB / Shizuku**：
    `pm install -r /data/local/tmp/zengine.apk` ->
    `am start -W -n com.zengine.player/android.app.NativeActivity`。
 
-启动后我从 Ubuntu 侧直接读日志，看 5 条一次性诊断日志定案，再 `screencap`
-验证首帧。注意：读屏截图也被系统安全窗口拦过（`screen image:true` 返回
-「安全窗口，禁止截屏/读取」），所以目视验证最好由你直接看手机屏幕，
-或恢复 shell 后用 `screencap`。
+启动后跑**一条命令即可定案**（`scripts/verify_android_frame.py`，纯标准库）：
+
+```
+python3 scripts/verify_android_frame.py
+```
+
+它自动探测公共日志目录、抽出 10 类一次性诊断（`First frame presented` /
+`Headless probe` / `PrepareBeforePass state` / `SUBOPTIMAL -- continuing` /
+`OUT_OF_DATE -- frame skipped` / `CreateVulkanSurface ...` /
+`compositeAlpha` / `log root`），用 `analyze_screencap.py` 定量分析截图，
+输出 JSON 判决：`PRESENT_OK` / `HEADLESS_SKIP` / `OUT_OF_DATE` /
+`SUBOPTIMAL_FIX_ACTIVE` / `NO_PRESENT_EVIDENCE` / `INCONCLUSIVE`。
+三个分支已用临时日志自测通过，`py_compile` OK。
+
+再 `screencap` 验证首帧。注意：读屏截图被系统安全窗口拦过
+（`screen image:true` 返回「安全窗口，禁止截屏/读取」），所以目视验证
+最好由你直接看手机屏幕，或恢复 shell 后用 `screencap`。
 
 ## 6.1 第 7 轮：SUBOPTIMAL 修复的静态复核
 
