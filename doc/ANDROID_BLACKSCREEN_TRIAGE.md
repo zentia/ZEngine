@@ -272,6 +272,60 @@ OUT_OF_DATE/SUBOPTIMAL -> `SubmitDrawLists` 提前 return）以及已修的
 注意：这是**旧包**的截图（13:51，修复之前），所以它证明的是「修复前
 帧没有 present」，不是「修复后仍黑」。修复是否生效仍需装新包再截一次。
 
+## 6.4 第 11 轮：真机日志到手，结论从推测变成实测（重要转折）
+
+用户解锁、装包、启动后，公共日志目录生效（`AndroidMain.cpp` 的
+`log_root` 探测成功），拿到
+`/sdcard/Download/DSH-Go/zengine-logs/ZEngine/logs/engine_20261204_1.log`
+（约 84 KB / 562 行）与 `zengine-host.log`。实测结论：
+
+1. **公共日志落盘成功**：`log root: /sdcard/Download/DSH-Go/zengine-logs`，
+   host log 有 `assets unchanged` / `extracted 0 asset files`。以后读日志
+   不再需要 ADB。
+2. **初始化链全部成功**（§1.1 的反推被证实）：
+   - `Headless probe: hostWindowHandle=1 headless=0` → 不是 headless；
+   - `vkCreateInstance SUCCESS`、`CreateVulkanSurface OK`；
+   - `Vulkan API Version: 1.4.0`、4 个 instance 扩展全 [OK]；
+   - `Swapchain compositeAlpha: supported=8 chosen=8` → 驱动**只支持
+     INHERIT(8)、不支持 OPAQUE(1)**，证实 `2f8d5347` 的
+     compositeAlpha 修复命中了真问题（旧代码硬编码 1 会失败）；
+   - `RenderSystem: Game / Render / RHI parallel dispatch (max 3 frames)`
+     → 走并行渲染路径；
+   - `MobileRenderPipelineModule: forward-lite skeleton` → 活动模块是 Mobile；
+   - `All systems initialized successfully`、`level load succeed (yaml)`、
+     `NavMesh::Build: 1014/1024`、`OpenScene: loaded asset/level/1-1.scene`、
+     `PlayerController possessed object 1`、`ZPlayer: booted`、
+     `surface resized to 2592x1220`。
+3. **但零帧**：`PrepareBeforePass state` / `First frame presented` /
+   `SUBOPTIMAL` / `OUT_OF_DATE` 计数**全为 0**。整个生命周期只有初始化
+   日志与 `paused` / `resumed` / `native window attached|detached` 事件
+   （23:41:10 启动 -> 23:46:23 `engine shutdown`）。即**帧循环从未走到
+   RHI 提交**，全部 §5 的 swapchain/present 候选都不是当前根因。
+4. **截图证据（§6.3）与此一致**：99.76% 纯黑、无蓝灰 clear 色，说明
+   没有一帧被 present。
+
+**结论修正**：全黑不是「present 失败」也不是「渲染出黑」，而是**帧循环
+不渲染**。日志显示应用启动 12 秒内就被切到后台（paused / TERM_WINDOW），
+之后我 `open` 拉回前台也只到 `resumed`、日志停止增长。可能断点：
+(a) `ZPlayer_Tick` 第一帧返回 0 让主循环退出 -> `ZPlayer_Shutdown()`；
+(b) `g_window_ready` 一直 false、主循环阻塞在 `ALooper_pollOnce(-1)`
+只处理事件不调 Tick；(c) 并行渲染的 render/RHI task 没被消费 ->
+`WaitForFrameSlot` 卡住。三者都还没被日志证实。
+
+**已加全链路诊断**（`881fccfa`，编译验签通过，新 APK 23:54）：
+- `AndroidMain.cpp`：无条件 `loop #N: window_ready=? paused=?`（同步写
+  host log）+ `frame #N: ZPlayer_Tick rc=?`（同步，不受 bqlog flush 影响）；
+- `RenderSystem::Tick` 首帧、`RenderingThread::SubmitRenderFrame` 首批
+  命令数 / 空队列警告；
+- `RenderDispatchRHICommandsCmd` 与 `RHISubmitDrawListsCmd` 首次执行
+  各写一条同步文件 `/sdcard/Download/DSH-Go/zengine-frame-trace.log`
+  （bqlog 在 worker 线程可能不 flush，所以额外同步落盘）。
+
+**下一步**：装 23:54 版 APK 并启动，让 ZEngine **保持在前台至少几秒**，
+然后读 `zengine-host.log` 的 loop/frame 计数 + `zengine-frame-trace.log`
++ `engine_*.log`，即可定位断点并修复。`scripts/verify_android_frame.py`
+已能自动汇总这些日志。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
