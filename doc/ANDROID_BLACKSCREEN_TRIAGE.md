@@ -326,6 +326,51 @@ OUT_OF_DATE/SUBOPTIMAL -> `SubmitDrawLists` 提前 return）以及已修的
 + `engine_*.log`，即可定位断点并修复。`scripts/verify_android_frame.py`
 已能自动汇总这些日志。
 
+## 6.5 第 12 轮：真根因定位并修复（主循环 timeout 只算一次）
+
+装 23:54 诊断版并保持前台后，host log 给出决定性证据：
+
+```
+log root: /sdcard/Download/DSH-Go/zengine-logs
+loop #1: window_ready=0 paused=0        <- 只有这一条 loop
+assets unchanged / extracted 0 asset files
+```
+
+`scripts/verify_android_frame.py` 判决：
+`NO_TICK: loop spun but g_window_ready stayed false`。engine log 时间线
+（23:57:29.044）显示 `All systems initialized successfully` /
+`ZPlayer: booted` / `native window attached` / `surface resized to
+2592x1220`，随后整整 10 秒前台期间**零 frame 日志**，然后 paused /
+detached。即 `ZPlayer_Tick` 一次都没被调用。
+
+**根因**（`AndroidMain.cpp` 主循环，提交 `4e38b8e1`）：
+
+```cpp
+const int timeout = g_window_ready ? 0 : -1;   // 循环外只算一次
+while (ALooper_pollOnce(timeout, ...) >= 0) {
+    poll_source->process(app, poll_source);     // APP_CMD_INIT_WINDOW 在这里
+}                                               // 把 g_window_ready 置 true
+if (g_window_ready) ZPlayer_Tick(0.0f);
+```
+
+第一次外层循环 `g_window_ready=false` -> `timeout=-1`（阻塞等事件）。
+`ALooper_pollOnce(-1)` 收到 INIT_WINDOW，回调里 `BootEngine` +
+`ZPlayer_SetNativeWindow` + `g_window_ready=true`。但内层 while 继续用
+**同一个旧 timeout=-1** 再调 `ALooper_pollOnce`；前台没有新事件 -> 永久
+阻塞在内层循环 -> 永远走不到 `if (g_window_ready) ZPlayer_Tick(...)`。
+结果恰好是「初始化全成功、进程存活、无 fatal、零帧、全黑」——
+解释了此前 11 轮所有现象（含 §6.3 截图里 0 个蓝灰 clear 像素、§6.4
+零 `First frame presented`）。
+
+**修复**：把 `timeout` 移进内层循环、每次 `pollOnce` 前按当前
+`g_window_ready` 重算；窗口就绪后主动 `break` 出内层循环去渲染第一帧。
+编译验签通过，新 APK 23:59。
+
+**注意**：这是从日志静态推断 + 代码逻辑确认的根因，修复已编译但**尚未在
+真机验证首帧**。需装 23:59 版并让 ZEngine 保持前台，再跑
+`verify_android_frame.py` 确认 `chain` 里 `frame_max>0` 且
+`present=True`、`PRESENT_OK`，并 `screencap` / 目视确认非黑。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
