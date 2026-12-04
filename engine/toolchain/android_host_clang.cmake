@@ -89,7 +89,13 @@ set(CMAKE_HAVE_LIBC_PTHREAD TRUE CACHE INTERNAL "bionic ships pthread in libc")
 set(CMAKE_THREAD_LIBS_INIT "" CACHE STRING "bionic ships pthread in libc")
 
 set(CMAKE_SYSTEM_NAME Android)
-set(CMAKE_SYSTEM_VERSION ${_z_api})
+# CMake's own Platform/Android compiler detection assumes the NDK standalone
+# toolchain layout and fails looking for a *-gcc binary (NDK r27 has none, and
+# its prebuilt clang is linux-x86_64, unusable on aarch64 hosts). CMake
+# deliberately skips that detection when CMAKE_SYSTEM_VERSION == 1, leaving
+# our CMAKE_C_COMPILER / CMAKE_CXX_COMPILER below in charge. The real API
+# level is carried by CMAKE_<LANG>_COMPILER_TARGET and _z_api_lib_dir.
+set(CMAKE_SYSTEM_VERSION 1)
 set(CMAKE_ANDROID_ARCH_ABI ${ANDROID_ABI})
 set(CMAKE_SYSROOT "${_z_sysroot}")
 
@@ -118,7 +124,26 @@ endforeach()
 # Compile-time flags and link-time flags must stay separate: some targets build
 # with -Werror=unused-command-line-argument, and -fuse-ld/-L are link-only, so
 # leaving them in CMAKE_*_FLAGS turns every compile into an error.
-set(_z_compile_flags "-resource-dir=${_z_resource_dir} -rtlib=compiler-rt")
+# Every static archive here ends up inside a shared library (ZGameAndroid).
+# AArch64 rejects ADR_PREL_PG_HI21 / ADD_ABS_LO12_NC relocations against
+# non-PIC objects, so PIC must be global -- the stock NDK toolchain enables
+# CMAKE_POSITION_INDEPENDENT_CODE by default; this one has to do it explicitly.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# Host clang defaults to emulated TLS for Android targets, which emits
+# __emutls_v.<symbol> / __emutls_get_address references.  Third-party TUs
+# (Jolt in particular) define their thread_locals with real ELF TLS, so the
+# emutls wrapper stays undefined; a shared library links fine (UND is allowed)
+# but dlopen fails at launch with "cannot locate symbol __emutls_v...".
+# Bionic supports ELF TLS since API 21 (we target 26), so disable emutls
+# globally and keep one TLS model across the whole tree.
+set(_z_compile_flags "-fPIC -fno-emulated-tls -resource-dir=${_z_resource_dir} -rtlib=compiler-rt")
+
+# mimalloc defaults to -ftls-model=initial-exec.  The Android linker rejects
+# IE-model TLS relocations in a dlopen'ed library ("TLS symbol ... using IE
+# access model"), and NativeActivity always dlopens libZGameAndroid.so.
+# Its own MI_LOCAL_DYNAMIC_TLS option is the dlopen-compatible variant.
+set(MI_LOCAL_DYNAMIC_TLS ON CACHE BOOL
+    "mimalloc: use dlopen-compatible local-dynamic TLS" FORCE)
 set(_z_link_flags "-fuse-ld=lld -rtlib=compiler-rt -L${_z_api_lib_dir} -L${_z_stub_lib_dir}")
 
 set(CMAKE_C_FLAGS_INIT   "${_z_compile_flags} --unwindlib=none")
