@@ -599,9 +599,21 @@ extern "C" void android_main(struct android_app* app)
 
         // 有窗口时用 0 超时（尽快进下一帧），没窗口时阻塞等事件（-1），
         // 免得后台空转烧电。
-        const int timeout = g_window_ready ? 0 : -1;
-        while (ALooper_pollOnce(timeout, nullptr, &events, &source) >= 0)
+        //
+        // 关键：timeout 必须在**每次 pollOnce 之前**按当前 g_window_ready
+        // 重新计算。以前它在循环外只算一次，而 APP_CMD_INIT_WINDOW 是在
+        // pollOnce 的回调里把 g_window_ready 置 true 的 —— 那一轮用的是
+        // -1，事件处理完后内层 while 继续用旧的 -1 阻塞等下一个事件；
+        // 前台又没有新事件，于是永远卡在内层循环里，ZPlayer_Tick 一次
+        // 都不被调用，表现为「初始化全成功、进程存活、画面全黑、零帧」。
+        // 实测 host log 只有 "loop #1: window_ready=0" 而无任何 frame 行。
+        while (true)
         {
+            const int timeout = g_window_ready ? 0 : -1;
+            if (ALooper_pollOnce(timeout, nullptr, &events, &source) < 0)
+            {
+                break;  // 无事件（窗口就绪时为 0 超时立即返回）
+            }
             if (source != nullptr)
             {
                 auto* poll_source = static_cast<android_poll_source*>(source);
@@ -610,6 +622,11 @@ extern "C" void android_main(struct android_app* app)
             if (app->destroyRequested != 0)
             {
                 g_destroy_requested = true;
+                break;
+            }
+            // 窗口刚就绪：立刻跳出内层循环去渲染第一帧，不要继续 poll。
+            if (g_window_ready)
+            {
                 break;
             }
         }
