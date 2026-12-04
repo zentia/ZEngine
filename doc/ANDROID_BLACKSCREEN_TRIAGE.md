@@ -459,6 +459,38 @@ queue-submit/wait-fence；`vkAllocateDescriptorSets` 失败后
 `PRESENT_OK`，并 `screencap` / 目视非黑。这一步仍需要用户点亮解锁手机
 （本轮 `screen` 回「屏幕已关闭」）。
 
+## 6.9 第 16 轮：descriptor pool 核查 + 双编译链验证
+
+在等用户点亮手机装 00:24 版期间，又静态核查了一个可能的漏网之鱼：
+日志里的 `[E] [ZVulkan] vkAllocateDescriptorSets failed!`。
+
+- `VulkanRHI::CreateDescriptorPool()`（`VulkanRHI.cpp:4130`）用**固定小容量**
+  建共享 pool：`COMBINED_IMAGE_SAMPLER = 3 + 5 * m_MaxMaterialCount`、
+  `SAMPLED_IMAGE = 16`（ImGui 用）、`maxSets` 也是若干小项之和，
+  并带 `VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT`。
+- bindless 管理器有**独立** pool（`VulkanBindlessTextureManager::
+  Initialize`），日志 `Bindless descriptor indexing: ENABLED (max sampled
+  images = 4096)` + `VulkanBindlessTextureManager: initialized` 证明它成功，
+  不占共享 pool。
+- 共享 pool 的大户是 **粒子 pass**：`AllocateDescriptorSet()` /
+  `SetupParticleDescriptorSet()` 每个 emitter 分配 3 个 descriptor set，
+  且 `SetupParticleDescriptorSet()` 在分配失败时 `throw`。这与日志里
+  `vkAllocateDescriptorSets failed!` 紧跟 `allocate normal and depth
+  descriptor set done`、`spark.HDR` 的顺序吻合。
+- 结论：粒子 pass 在 Android 完全 no-op（§6.8）后，共享 pool 的这条
+  耗尽路径不再触发；其余 pass 在初始化阶段分配且从未报错。**暂不扩大
+  pool 容量**（没有证据表明其它 pass 失败，盲改反而可能引入新问题）。
+  若后续日志仍出现该错误且不在粒子路径，再按 `m_MaxMaterialCount` /
+  emitter 数重新计算 pool size。
+
+另：本轮跑 headless ZEditor 编译链，确认 `ParticlePass.cpp` /
+`RenderSystem.cpp` / `RenderingThread.cpp` 的 `__ANDROID__` 分支在桌面端
+不生效、没有引入回归（日志
+`/root/workspace/.build-deps/build-headless-r12.log`）。
+
+**当前状态**：手机屏幕关闭（`screen` 回「屏幕已关闭」），00:24 版未装，
+首帧仍无真机证据。已发手机通知说明最后一步。目标保持 active。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
