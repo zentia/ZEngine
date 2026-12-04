@@ -4849,7 +4849,33 @@ void VulkanRHI::CreateSwapchain()
     }
 
     createInfo.preTransform = swapchain_support_details.capabilities.currentTransform;
-    createInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+
+    // Android drivers frequently omit VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR from
+    // supportedCompositeAlpha.  Hard-coding it makes vkCreateSwapchainKHR fail
+    // (or the swapchain stay out-of-date), which surfaces as a black screen:
+    // PrepareBeforePass keeps getting OUT_OF_DATE and SubmitDrawLists skips the
+    // frame before SubmitRendering ever presents.  Pick a supported bit instead.
+    const VkCompositeAlphaFlagsKHR supported_alpha =
+        swapchain_support_details.capabilities.supportedCompositeAlpha;
+    VkCompositeAlphaFlagBitsKHR chosen_alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if ((supported_alpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) == 0)
+    {
+        if ((supported_alpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) != 0)
+        {
+            chosen_alpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+        }
+        else if ((supported_alpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) != 0)
+        {
+            chosen_alpha = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+        }
+        else if ((supported_alpha & VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR) != 0)
+        {
+            chosen_alpha = VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
+        }
+    }
+    LOG_INFO(ZVulkan, "Swapchain compositeAlpha: supported=0x%x chosen=0x%x",
+             static_cast<unsigned>(supported_alpha), static_cast<unsigned>(chosen_alpha));
+    createInfo.compositeAlpha = chosen_alpha;
     createInfo.presentMode = chosen_presentMode;
     createInfo.clipped = VK_TRUE;
 
