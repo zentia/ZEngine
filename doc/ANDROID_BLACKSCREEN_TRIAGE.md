@@ -195,6 +195,39 @@ Ubuntu 可读位置，因此**读日志不再依赖 ADB / Shizuku**：
 - 屏幕状态：第 7 轮 `mcp__phone__screen` 回「屏幕已关闭，DSH 只在亮屏、
   解锁时操作手机」；公共日志目录仍不存在，说明包尚未装/启动。
 
+## 6.2 第 8 轮：帧内容输出链逐段查完，又排除一个假设
+
+排查「combine_ui 是否采到黑」（`MainCameraPass.cpp`）：
+
+- RP2 帧缓冲是 `m_SwapchainFramebuffers[current_swapchain_image_index]`
+  （`DrawRp2`, 3601 行），按 acquire 到的 image index 索引，绑定正确 ——
+  「写错目标」排除。
+- RP2 的 4 个 attachment：`backup_odd` / `backup_even` /
+  `post_process_odd` / `swapchain`；swapchain 用 `LOAD_OP_CLEAR`，
+  clear 值蓝灰 (0.290, 0.345, 0.435, 1.0)，**不是黑**。
+- UI 子 pass 用 `CmdClearAttachments` 把 `backup_even` 清成透明黑
+  (0,0,0,0) —— 这是 UI 层的背景，按设计如此，不是场景色。
+- `rendering.global.json` 的 `enable_fxaa=false` 会跳过
+  `if (m_EnableFxaa) m_FxaaPass->Draw()`。核实 subpass 定义在 FXAA off 时
+  让 `color_grading` 读 `backup_even`(BindlessTonemap 结果)、写
+  `backup_odd`；`combine_ui` 的两个 input attachment 是 `backup_odd`
+  (场景) + `backup_even`(UI)，输出 swapchain。即 FXAA 关闭时场景色仍由
+  color_grading 写入 backup_odd，链路完整 —— 「FXAA off 导致采到黑」
+  排除。
+- `CombineUIPass::Draw` 正常绑定 viewport/scissor/pipeline/descriptor set。
+
+结论：帧内容输出链（相机 -> RP1 -> tonemap -> color_grading ->
+combine_ui -> swapchain image）逐段确认完整，且 swapchain 的 clear 值
+是蓝灰而非黑。若帧真的被 present，画面至少应是非黑的。这进一步支持
+「帧被跳过 / present 未执行」而非「渲染出黑」。至此静态可查的范围
+基本穷尽，剩余只能靠真机日志定案。
+
+**双编译链验证**（本轮）：除了每轮都跑的 aarch64 Android 交叉编译，
+另用 `build/headless --target ZEditor` 独立桌面链验证所有 VulkanRHI 改动：
+`[3/5] ... VulkanRHI.cpp.o` 重编、`[5/5] Linking ZEditor`，5/5 零错误，
+`bin/Debug/ZEditor` 292 MB 生成。即改动在两套工具链下都编译通过
+（日志 `/root/workspace/.build-deps/build-headless-verify.log`）。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
