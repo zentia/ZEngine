@@ -120,14 +120,27 @@ APK 87 MB 对齐/验签 OK。诊断版 APK：
 
 ## 6. 恢复步骤（需要用户）
 
-1. 系统设置 -> 开发者选项 -> 无线调试 打开；或
-2. DSH -> 设置 -> 手机操控 -> 把 shell 后端切到 **Shizuku**
-   （桌面有 Shizuku 图标，先启动其服务）；
-3. 回到对话说一声，我执行：
+**只需一步：把诊断版 APK 装上并启动一次。** 提交 `0986fa55` / `5c4937b5`
+已让引擎在启动时探测公共目录，把 bqlog 的 `engine_*.log` 与 host log 落到
+Ubuntu 可读位置，因此**读日志不再依赖 ADB / Shizuku**：
+
+- 优先 `/sdcard/Download/DSH-Go/zengine-logs/`（Ubuntu 侧可见）；
+- 若该目录因 root:root 0770 不可写，退到 `/sdcard/Download/zengine-logs/`；
+- 再不行回退 `externalDataPath`（零回归）。
+- 日志目录是 `<log_root>/ZEngine/logs/engine_*.log`，host log 是
+  `<log_root>/zengine-host.log`；host log 第一行 `log root: ...` 会写明实际选中哪个。
+
+装包方式（任选）：
+1. 文件管理器打开 `/sdcard/Download/DSH-Go/ZEngine-arm64-debug.apk` 安装
+   （若被判为安全窗口需 handoff 完成图案验证），然后点开 ZEngine；或
+2. 恢复 shell 通道后我执行
    `pm install -r /data/local/tmp/zengine.apk` ->
-   `am start -W -n com.zengine.player/android.app.NativeActivity` ->
-   读 `/sdcard/Android/data/com.zengine.player/files/ZEngine/logs/engine_*.log`
-   里的 5 条一次性诊断日志 -> `screencap` 验证首帧。
+   `am start -W -n com.zengine.player/android.app.NativeActivity`。
+
+启动后我从 Ubuntu 侧直接读日志，看 5 条一次性诊断日志定案，再 `screencap`
+验证首帧。注意：读屏截图也被系统安全窗口拦过（`screen image:true` 返回
+「安全窗口，禁止截屏/读取」），所以目视验证最好由你直接看手机屏幕，
+或恢复 shell 后用 `screencap`。
 
 ## 7. 诚实边界
 
