@@ -30,7 +30,7 @@ LOG_ROOTS = [
     "/sdcard/Download/zengine-logs",
 ]
 SCREENCAP = "/sdcard/Download/DSH-Go/zengine-screen.png"
-FRAME_TRACE = "/sdcard/Download/DSH-Go/zengine-frame-trace.log"
+FRAME_TRACE = "/sdcard/Download/DSH-Go/zengine-logs/zengine-frame-trace.log"
 
 # Diagnostics in engine_*.log (bqlog).
 ENGINE_PATTERNS = {
@@ -143,6 +143,21 @@ def verdict(eng, host, trace, cap):
         return "NO_RENDER_TICK: ZPlayer_Tick ran but RenderSystem::Tick never reached (LogicalTick/renderer gating)."
     if eng.get("empty_batch") and not eng.get("first_batch"):
         return "EMPTY_RENDER_QUEUE: BuildRenderSystemFrameCommands produced no commands -> nothing dispatched."
+    # In single-thread mode (Android fallback) there is no render/RHI worker:
+    # TickSingleThreaded drives SubmitDrawLists on the game thread, so the
+    # worker markers must not be required.
+    parallel = True
+    for sample in eng.get("first_render_tick", []):
+        m = re.search(r"parallel=(\d+)", sample)
+        if m:
+            parallel = (m.group(1) != "0")
+            break
+    if not parallel:
+        if eng.get("rhi_null"):
+            return "RHI_NULL: SubmitDrawLists saw null rhi/pipeline."
+        if not eng.get("prepare_state"):
+            return "NO_PREPARE_SINGLE: single-thread mode reached Tick but PrepareBeforePass never called."
+        return "SINGLE_THREAD_NO_PRESENT: prepare reached but no First frame presented."
     if not eng.get("first_batch"):
         return "NO_SUBMIT: RenderSystem::Tick reached but SubmitRenderFrame had no batch."
     if not (eng.get("render_thread_reached") or trace.get("render_thread")):

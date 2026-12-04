@@ -152,6 +152,19 @@ bool RenderingThread::IsParallelRenderingEnabled()
 {
 #if defined(__EMSCRIPTEN__) || defined(__APPLE__)
     return false;
+#elif defined(__ANDROID__)
+    // Android Player: the game/render/RHI three-thread dispatch never
+    // completed a single frame on this device.  Real-device logs after the
+    // main-loop fix showed exactly one ZPlayer_Tick, "RenderSystem: first
+    // Tick (parallel=1)" and "SubmitRenderFrame: first batch has 8 commands",
+    // then nothing: the render worker never consumed the batch, so
+    // RenderFramePipeline::OnFrameCompleted() was never called and
+    // WaitForFrameSlot() deadlocked at the frame-slot limit.  The screen
+    // stayed black with the process alive.
+    // Run render+RHI work on the game thread instead via
+    // RenderSystem::TickSingleThreaded(), which calls SubmitDrawLists ->
+    // PrepareBeforePass -> SubmitRendering -> vkQueuePresentKHR directly.
+    return false;
 #else
     return true;
 #endif

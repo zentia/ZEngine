@@ -334,7 +334,7 @@ struct RHISubmitDrawListsCmd final : IRenderCommand
         {
             s_logged_first = true;
             LOG_INFO(ZRender, "RHISubmitDrawListsCmd: first Execute (RHI thread reached)");
-            if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-frame-trace.log", "a"); f != nullptr)
+            if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-logs/zengine-frame-trace.log", "a"); f != nullptr)
             {
                 std::fputs("RHISubmitDrawListsCmd reached RHI thread\n", f);
                 std::fclose(f);
@@ -375,7 +375,7 @@ struct RenderDispatchRHICommandsCmd final : IRenderCommand
         {
             s_logged_first = true;
             LOG_INFO(ZRender, "RenderDispatchRHICommandsCmd: first Execute (render thread reached)");
-            if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-frame-trace.log", "a"); f != nullptr)
+            if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-logs/zengine-frame-trace.log", "a"); f != nullptr)
             {
                 std::fputs("RenderDispatchRHICommandsCmd reached render thread\n", f);
                 std::fclose(f);
