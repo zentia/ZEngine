@@ -1,5 +1,7 @@
 #include "RenderSystem.h"
 
+#include <cstdio>
+
 // 这三个放在 `#if` 外面：关卡重载 / 全局资源上传现在是**平台无关**的一份实现
 // （文件末尾那段），两个平台都要这几个头。
 //
@@ -1352,8 +1354,35 @@ void RenderSystem::TickSingleThreaded(float delta_time)
 {
     Z_PROFILE_SCOPE("RenderSystem::TickSingleThreaded");
     m_ActiveFrameDrawListSlot = 0;
+
+    // One-shot synchronous trace (bqlog is async; this proves the first frame
+    // actually completed both halves of the single-threaded path).
+    static bool s_logged_first_single_frame = false;
+    if (!s_logged_first_single_frame)
+    {
+        s_logged_first_single_frame = true;
+        LOG_INFO(ZRender, "TickSingleThreaded: first frame begin");
+        if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-logs/zengine-frame-trace.log", "a"); f != nullptr)
+        {
+            std::fputs("TickSingleThreaded first frame begin\n", f);
+            std::fclose(f);
+        }
+    }
+
     TickRenderThread(delta_time);
     TickRHIThread();
+
+    static bool s_logged_first_single_done = false;
+    if (!s_logged_first_single_done)
+    {
+        s_logged_first_single_done = true;
+        LOG_INFO(ZRender, "TickSingleThreaded: first frame completed (TickRHIThread returned)");
+        if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-logs/zengine-frame-trace.log", "a"); f != nullptr)
+        {
+            std::fputs("TickSingleThreaded first frame completed\n", f);
+            std::fclose(f);
+        }
+    }
 }
 
 // AllocateFrameDrawListSlot / GetFrameDrawList 是**平台无关**的，所以它们住在这

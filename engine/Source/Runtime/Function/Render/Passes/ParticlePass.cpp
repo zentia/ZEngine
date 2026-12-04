@@ -458,6 +458,24 @@ void ParticlePass::SetupAttachments()
 
 void ParticlePass::EnsureAttachmentsInitialized()
 {
+#if defined(__ANDROID__)
+    // Android Player: the first frame used to stall here.  Real-device logs
+    // stopped right after LoadTextureHDR printed ".../spark.HDR", with
+    // "vkAllocateDescriptorSets failed!" just before it and ZPlayer_Tick
+    // never returning.  The lazy path does synchronous HDR decode +
+    // CreateGlobalImage + descriptor-set allocation + queue-submit/wait-fence,
+    // and any failed allocation throws from SetupParticleDescriptorSet.
+    // Skip particle attachments entirely on Android so the first frame can
+    // reach PrepareBeforePass / vkQueuePresentKHR.  Particles stay invisible
+    // until this path is made async; rendering everything else is the priority.
+    if (!m_AttachmentsInitialized)
+    {
+        m_AttachmentsInitialized = true;
+        LOG_WARNING(ZParticle,
+                    "ParticlePass: Android - skipping lazy attachments (particles invisible, first frame unblocked)");
+    }
+    return;
+#endif
     // SRP-style lazy initialization: load texture resources when ParticleManager is ready
     if (m_AttachmentsInitialized)
     {
@@ -902,6 +920,17 @@ void ParticlePass::CreateEmitter(int id, const ParticleEmitterDesc& desc)
 
 void ParticlePass::InitializeEmitters()
 {
+#if defined(__ANDROID__)
+    // Android Player: descriptor-pool exhaustion made AllocateDescriptorSets
+    // fail on real hardware; SetupParticleDescriptorSet() then threw an
+    // uncaught std::runtime_error across the extern "C" ZPlayer_Tick boundary,
+    // terminating the process during the first frame (logs stopped right after
+    // "spark.HDR", no shutdown, Activity fell back to the previous screen).
+    // Skip emitter initialization entirely on Android: particles stay
+    // invisible, but the frame can reach vkQueuePresentKHR.
+    LOG_WARNING(ZParticle, "ParticlePass: Android - skipping emitter init (particles invisible)");
+    return;
+#endif
     AllocateDescriptorSet();
     UpdateDescriptorSet();
     SetupParticleDescriptorSet();

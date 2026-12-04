@@ -50,6 +50,8 @@ ENGINE_PATTERNS = {
     "render_thread_reached": r"RenderDispatchRHICommandsCmd: first Execute",
     "rhi_thread_reached": r"RHISubmitDrawListsCmd: first Execute",
     "rhi_null": r"RHISubmitDrawListsCmd: null rhi=(\d+) pipeline=(\d+)",
+    "single_frame_begin": r"TickSingleThreaded: first frame begin",
+    "single_frame_done": r"TickSingleThreaded: first frame completed",
 }
 
 # Diagnostics in zengine-host.log (synchronous, no flush dependency).
@@ -62,6 +64,8 @@ HOST_PATTERNS = {
 TRACE_MARKERS = {
     "render_thread": "RenderDispatchRHICommandsCmd reached render thread",
     "rhi_thread": "RHISubmitDrawListsCmd reached RHI thread",
+    "single_begin": "TickSingleThreaded first frame begin",
+    "single_done": "TickSingleThreaded first frame completed",
 }
 
 
@@ -155,9 +159,13 @@ def verdict(eng, host, trace, cap):
     if not parallel:
         if eng.get("rhi_null"):
             return "RHI_NULL: SubmitDrawLists saw null rhi/pipeline."
+        if not (eng.get("single_frame_begin") or trace.get("single_begin")):
+            return "NO_SINGLE_FRAME: single-thread Tick never began."
+        if not (eng.get("single_frame_done") or trace.get("single_done")):
+            return "FIRST_FRAME_STALLED: TickSingleThreaded began but did not complete (particle/texture/GPU stall)."
         if not eng.get("prepare_state"):
-            return "NO_PREPARE_SINGLE: single-thread mode reached Tick but PrepareBeforePass never called."
-        return "SINGLE_THREAD_NO_PRESENT: prepare reached but no First frame presented."
+            return "NO_PREPARE_SINGLE: frame completed but PrepareBeforePass never called."
+        return "SINGLE_THREAD_NO_PRESENT: frame completed and prepare reached, but no First frame presented."
     if not eng.get("first_batch"):
         return "NO_SUBMIT: RenderSystem::Tick reached but SubmitRenderFrame had no batch."
     if not (eng.get("render_thread_reached") or trace.get("render_thread")):
