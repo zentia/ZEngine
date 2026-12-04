@@ -1393,7 +1393,7 @@ void VulkanRHI::CreateWindowSurface()
     {
         // VK_NOT_READY here means the ANativeWindow had not arrived when the RHI
         // initialized: m_Surface stays null and CreateSwapchain() cannot present.
-        LOG_ERROR(ZVulkan, "CreateVulkanSurface failed! VkResult=%d (VK_NOT_READY=%d)",
+        LOG_ERROR(ZVulkan, "CreateVulkanSurface failed! VkResult={} (VK_NOT_READY={})",
                   static_cast<int>(result), static_cast<int>(VK_NOT_READY));
     }
     else
@@ -4872,8 +4872,16 @@ void VulkanRHI::CreateSwapchain()
         {
             chosen_alpha = VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
         }
+        else
+        {
+            // No standard bit is advertised.  Do not guess a vendor bit: keep
+            // OPAQUE (the spec-mandated fallback) and make the anomaly visible.
+            LOG_ERROR(ZVulkan,
+                      "Swapchain: driver reports unsupported compositeAlpha mask {}; keeping OPAQUE",
+                      static_cast<unsigned>(supported_alpha));
+        }
     }
-    LOG_INFO(ZVulkan, "Swapchain compositeAlpha: supported=0x%x chosen=0x%x",
+    LOG_INFO(ZVulkan, "Swapchain compositeAlpha: supported={} chosen={}",
              static_cast<unsigned>(supported_alpha), static_cast<unsigned>(chosen_alpha));
     createInfo.compositeAlpha = chosen_alpha;
     createInfo.presentMode = chosen_presentMode;
