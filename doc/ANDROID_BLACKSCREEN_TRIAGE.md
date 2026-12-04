@@ -74,6 +74,24 @@
 若 skybox/clear 正常，画面应是天蓝而非纯黑，所以「全黑」更可能仍是
 present/swapchain 没把帧送到屏幕，而不是没有可渲染对象。
 
+### 3.1 第 5 轮补查：Vulkan 输出链完整（又排除两个假设）
+
+- `DesktopRenderPipelineModule::BuildDrawLists` 的 Vulkan 分支与
+  `MobileRenderPipelineModule::BuildDrawLists` 的 Vulkan 分支基本等价：
+  DirectionalShadow + (PointShadow, Mobile 省略) + MainCamera +
+  DebugDraw。「Mobile 缺 pass」不成立。
+- `MainCameraPass::AppendToDrawList`（`MainCameraPass.cpp:3413`）按序加入
+  `MainCamera.RP1` -> `TAA` -> `Bloom` -> `Tonemap` -> `MainCamera.RP2`；
+  RP2 的 `combine_ui` 子 pass 以 `kRP2_Swapchain` 为 color attachment，
+  `DrawRp2(vulkan_rhi->m_CurrentSwapchainImageIndex, post_ui_callbacks)`
+  把最终颜色直接写进 swapchain image。所以「缺最终 swapchain 写入」
+  也不成立。
+- 至此帧内容链（相机 -> 场景/天空 -> 后处理 -> swapchain image）逐段确认
+  完整。剩下的可解释「纯黑」的路径只剩：draw list 根本没执行
+  （`PrepareBeforePass` 每帧返回 true -> `SubmitDrawLists` 提前 return），
+  或写好的 swapchain image 没被 `vkQueuePresentKHR` 送出。两者都落在
+  present/swapchain 段，见 §5 候选 1-4。
+
 ## 4. 已修项（均编译验证 + APK 验签）
 
 | 提交 | 内容 |
