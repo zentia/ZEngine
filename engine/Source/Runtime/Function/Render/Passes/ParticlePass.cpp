@@ -321,6 +321,15 @@ void ParticlePass::UpdateAfterFramebufferRecreate()
 
 void ParticlePass::Draw()
 {
+#if defined(__ANDROID__)
+    // Android Player: InitializeEmitters() is skipped (descriptor-pool
+    // exhaustion / uncaught throw on real hardware), so m_DescriptorInfos[*]
+    // descriptor sets are never allocated.  Binding them here would pass null
+    // handles to vkCmdBindDescriptorSets.  Particles stay invisible on Android
+    // until the whole pass is made allocation-safe; drawing everything else
+    // and presenting the first frame is the priority.
+    return;
+#endif
     // 这两个映射指针是 `SetupParticlePass()` → `PrepareUniformBuffer()` 里映射出来的。
     // 少调那一步时它们是 nullptr，而下面两行 memcpy 会直接 SEGV —— 栈落在
     // `_platform_memmove`，从崩溃报告上完全看不出是粒子的问题（真机上踩过一次）。
@@ -1660,6 +1669,11 @@ void ParticlePass::UpdateDescriptorSet()
 
 void ParticlePass::Simulate()
 {
+#if defined(__ANDROID__)
+    // See ParticlePass::Draw(): emitter descriptor sets are never allocated on
+    // Android, and this compute path both binds them and throws on failure.
+    return;
+#endif
     for (auto i : m_EmitterTickIndices)
     {
         RHICommandBufferBeginInfo cmdBufInfo {};
@@ -2095,6 +2109,15 @@ void ParticlePass::UpdateUniformBuffer(ViewportType viewport_type)
 
 void ParticlePass::PreparePassData(std::shared_ptr<RenderResourceBase> render_resource)
 {
+#if defined(__ANDROID__)
+    // Full no-op on Android: Draw/Simulate/InitializeEmitters are skipped, so
+    // the mapped uniform buffers / descriptor sets this function writes to are
+    // never set up.  memcpy into a null m_ParticleComputeBufferMapped at the
+    // end would segfault.  Particles are disabled on Android until the pass is
+    // made allocation-safe; keep the rest of the frame alive.
+    (void)render_resource;
+    return;
+#endif
     // SRP-style lazy initialization: ensure texture resources are loaded when ParticleManager is ready
     EnsureAttachmentsInitialized();
 
