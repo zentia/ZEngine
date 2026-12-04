@@ -435,6 +435,30 @@ queue-submit/wait-fence；`vkAllocateDescriptorSets` 失败后
 `PRESENT_OK`，并 `screencap` / 目视非黑。粒子系统在 Android 上被有意
 禁用（产品级取舍：先出画面，粒子后续改异步再恢复）。
 
+## 6.8 第 15 轮：粒子 pass 完全 no-op + 判决脚本分段修正
+
+在等真机复验期间做了两件提高成功率、可编译验证的事：
+
+1. **粒子 pass 在 Android 完全 no-op**（`2036899f`）：上一轮只跳过了
+   `InitializeEmitters`，但 `Draw()` 仍绑定 `m_DescriptorInfos[*].
+   descriptor_set`（跳过初始化后未分配，等于把 null 传给
+   `vkCmdBindDescriptorSets`）、`Simulate()` 绑定 compute descriptor 且会
+   throw、`PreparePassData()` 尾部 `memcpy` 到可能为 nullptr 的
+   `m_ParticleComputeBufferMapped`。给这三个入口都加 `__ANDROID__` 早退，
+   粒子系统整体不参与 GPU 工作，保证首帧能走到 `vkQueuePresentKHR`。
+   编译、验签通过，APK 00:24。
+2. **判决脚本只按最后一次启动分段**（`98cc0729`）：engine/host/frame-trace
+   日志都是 append-only 跨多次装包，合并所有段会把旧版 `parallel=1` 混进
+   单线程运行导致误报 `RENDER_THREAD_STUCK`。新增 `last_launch()` 按
+   `Engine log files:` / `log root:` / frame-begin 取最后一段；单线程首帧
+   卡住时以 `first_render_tick` 证明 Tick 跑过而不误报 `NO_TICK`。真实数据
+   与两个分支自测通过。
+
+**当前待办**：装 00:24 版并保持 ZEngine 前台，确认
+`TickSingleThreaded: first frame completed`、`First frame presented`、
+`PRESENT_OK`，并 `screencap` / 目视非黑。这一步仍需要用户点亮解锁手机
+（本轮 `screen` 回「屏幕已关闭」）。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
