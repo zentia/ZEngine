@@ -371,6 +371,39 @@ if (g_window_ready) ZPlayer_Tick(0.0f);
 `verify_android_frame.py` 确认 `chain` 里 `frame_max>0` 且
 `present=True`、`PRESENT_OK`，并 `screencap` / 目视确认非黑。
 
+## 6.6 第 13 轮：主循环修复生效，但 render worker 帧槽死锁；单线程兜底
+
+装 23:59 主循环修复版后，host log 首次出现
+`frame #1: ZPlayer_Tick rc=1 window_ready=1 paused=0`，engine log 出现
+`RenderSystem: first Tick (parallel=1)` 与
+`SubmitRenderFrame: first batch has 8 commands` —— 证明 `4e38b8e1`
+确实让帧循环跑起来了（此前 12 轮是零帧）。
+
+但随后日志停止（6 秒不增长、无 paused/shutdown，进程存活），且：
+- `RenderDispatchRHICommandsCmd` / `RHISubmitDrawListsCmd` 的 first Execute
+  都没有出现；`frame-trace.log` 也不存在（旧路径写在不保证可写的
+  `/sdcard/Download/DSH-Go/` 根目录，已修到 app 自建的 `zengine-logs/`）；
+- 只有 2 个线程 tid 有日志（主线程 + 一个 particle 线程），render/RHI
+  worker 没有任何输出；
+- 只跑一帧即停，符合 `RenderFramePipeline::WaitForFrameSlot()` 死锁：
+  `OnFrameSubmitted()` 累加帧槽，但 `OnFrameCompleted()` 只在 RHI task
+  执行完时调用；worker 不消费 -> 帧槽到上限 -> 游戏线程永久阻塞。
+
+**兜底修复**（`7dd74b35`）：Android 上让
+`RenderingThread::IsParallelRenderingEnabled()` 返回 false，走
+`RenderSystem::TickSingleThreaded()`（render + RHI 全在游戏线程），
+直接驱动 `SubmitDrawLists -> PrepareBeforePass -> SubmitRendering ->
+vkQueuePresentKHR`，绕开三线程派发与帧槽死锁。所有
+`CHECK_*_THREAD()` 断言在 `parallel=false` 时自动通过。
+`scripts/verify_android_frame.py` 新增单线程判决分支
+（`NO_PREPARE_SINGLE` / `SINGLE_THREAD_NO_PRESENT`），避免误报
+`RENDER_THREAD_STUCK`。
+
+**状态**：新 APK 00:07，编译/验签/脚本分支自测通过。仍需装包并让
+ZEngine 保持前台，确认 `chain.present=True` / `PRESENT_OK` 与
+`screencap` / 目视非黑。三线程并行渲染在 Android 上失效的根因
+（worker 未消费命令）尚未定位，单线程是产品级兜底而非根因修复。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
