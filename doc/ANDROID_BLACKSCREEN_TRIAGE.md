@@ -228,6 +228,37 @@ combine_ui -> swapchain image）逐段确认完整，且 swapchain 的 clear 值
 `bin/Debug/ZEditor` 292 MB 生成。即改动在两套工具链下都编译通过
 （日志 `/root/workspace/.build-deps/build-headless-verify.log`）。
 
+## 6.3 第 9 轮：对已有真机截图做定量像素分析
+
+`/sdcard/Download/DSH-Go/zengine-screen.png`（13:51 的 `screencap`，2712x1220
+横屏，说明 ZEngine 确实在前台）此前只目视说「全黑」。用纯标准库脚本
+`scripts/analyze_screencap.py` 定量复核：
+
+```
+near_black_ratio      = 0.9976   (51745 / 51867 采样像素为 (0,0,0))
+distinct_colors       = 17
+clear_color_like_px   = 0        (蓝灰 clear RGB(74,88,111) 附近一个都没有)
+其余非黑像素          = HyperOS 游戏手柄蓝 (74,128,247)、系统灰白 (204/255)
+```
+
+关键点：§6.2 已确认 RP2 的 swapchain attachment 用 `LOAD_OP_CLEAR`
+清成蓝灰 (0.290, 0.345, 0.435) = RGB(74,88,111)。**只要 RP2 的 render
+pass 执行过、且该 image 被 present，屏幕上必然出现蓝灰**。截图里蓝灰
+像素为 0 且 99.76% 纯黑，说明被显示的 image 从未被渲染 pass 写入，
+或 `vkQueuePresentKHR` 根本没把新帧送出去。
+
+这把结论从「推测」推进到「有真机像素证据」：**根因是帧被跳过 /
+present 未执行，而不是渲染出了黑色**。与 §5 候选 1（acquire 持续
+OUT_OF_DATE/SUBOPTIMAL -> `SubmitDrawLists` 提前 return）以及已修的
+`bb2e5a08`（SUBOPTIMAL 不再 skip）一致。
+
+复现命令：
+`python3 scripts/analyze_screencap.py /sdcard/Download/DSH-Go/zengine-screen.png`
+（纯标准库，无 Pillow 依赖；也可用于装包后新截图，判断蓝灰/场景色是否出现）。
+
+注意：这是**旧包**的截图（13:51，修复之前），所以它证明的是「修复前
+帧没有 present」，不是「修复后仍黑」。修复是否生效仍需装新包再截一次。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
