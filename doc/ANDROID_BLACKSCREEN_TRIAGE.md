@@ -513,6 +513,43 @@ CopyNormalAndDepthImage）在 Android 均为 no-op，首帧路径上不再有
 **当前状态**：手机屏幕关闭，00:28 版未装，首帧仍无真机证据。
 目标保持 active，等用户点亮解锁后完成最后一步复验。
 
+## 6.11 第 18 轮：pool 容量与 WaitForFences 核算，确认代码侧已穷尽
+
+连续多轮静态排查后，这一轮做容量/时序核算，结论是**不再需要盲改代码**：
+
+1. **descriptor pool 容量足够（粒子 no-op 后）**：
+   `CreateDescriptorPool()`（`VulkanRHI.cpp:4130`）的
+   `maxSets = 1+1+1+256+256+1+1+16+2 ≈ 535`（`m_MaxMaterialCount` 与
+   `m_MaxVertexBlendingMeshCount` 默认均为 256），
+   `COMBINED_IMAGE_SAMPLER = 3 + 5*256 = 1283`。全仓非粒子的
+   `AllocateDescriptorSets` 调用（`MainCameraPass` / `BloomPass` /
+   `ColorGradingPass` / `CombineUIPass` / `FXAAPass` / `NaniteRenderer` /
+   `DebugDrawBuffer` 等）都在 **Setup 初始化阶段**，日志
+   `All systems initialized successfully` 证明它们全部成功。唯一在首帧
+   运行时大量分配的是粒子（每 emitter 3 个 set），正是 §6.7 的
+   `vkAllocateDescriptorSets failed!` 来源。粒子 6 个入口全 no-op 后，
+   需求回到已验证可行的水平 —— **不扩大 pool**（盲改可能引入新问题）。
+2. **`WaitForFences` 不是卡点**：`SubmitDrawLists` 每帧调
+   `VulkanRHI::WaitForFences()` -> `_vkWaitForFences(..., UINT64_MAX)`，
+   等 `m_IsFrameInFlightFences[m_CurrentFrameIndex]`；该 fence 在
+   `CreateSyncPrimitives()` 里以 `VK_FENCE_CREATE_SIGNALED_BIT` 创建，
+   首帧立即返回。`_vkResetFences` 只在 `SubmitRendering` 里调用，
+   因此 `PrepareBeforePass` 返回 true 跳过帧时 fence 保持 signaled，
+   下一帧仍立即返回，不会累积成死锁。与之相对，
+   `CopyNormalAndDepthImage()` 的无限等待（§6.10）等的是**未初始化**
+   的 copy 路径，已修。
+3. **首帧路径收敛**：`TickRenderThread` 的 ProcessSwapData /
+   UpdateVisibleObjects / PreparePassData / BuildDrawLists 与
+   `TickRHIThread` -> `SubmitDrawLists` -> PrepareBeforePass ->
+   draw_list.ExecuteAll -> SubmitRendering，除粒子外无未初始化资源、
+   未分配 descriptor、无限等待或未捕获 throw。
+
+**结论**：代码侧能做的确定性修复已全部完成（主循环 timeout、
+单线程兜底、粒子 6 入口 no-op），且都经编译/验签/双编译链验证。
+剩下的唯一动作是装 00:28 版并真机复验首帧 —— 物理上必须由用户
+点亮解锁手机完成。不再继续盲改代码（无真机反馈时边际收益为负，
+且有引入回归的风险）。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
