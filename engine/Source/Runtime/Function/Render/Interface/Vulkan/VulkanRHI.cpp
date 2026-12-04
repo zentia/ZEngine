@@ -749,68 +749,49 @@ bool VulkanRHI::PrepareBeforePass(std::function<void()> passUpdateAfterRecreateS
                               VK_NULL_HANDLE,
                               &m_CurrentSwapchainImageIndex);
 
-    if (VK_ERROR_OUT_OF_DATE_KHR == acquire_image_result ||
-        VK_SUBOPTIMAL_KHR == acquire_image_result)
-    {
-        static bool s_logged_acquire_skip = false;
-        if (!s_logged_acquire_skip)
-        {
-            s_logged_acquire_skip = true;
-            LOG_WARNING(ZVulkan,
-                        "PrepareBeforePass: acquire returned OUT_OF_DATE/SUBOPTIMAL ({}) -- frame skipped, swapchain recreated",
-                        static_cast<int>(acquire_image_result));
-        }
-    }
-
     if (VK_ERROR_OUT_OF_DATE_KHR == acquire_image_result)
     {
+        static bool s_logged_out_of_date = false;
+        if (!s_logged_out_of_date)
+        {
+            s_logged_out_of_date = true;
+            LOG_WARNING(ZVulkan,
+                        "PrepareBeforePass: acquire OUT_OF_DATE -- frame skipped, swapchain recreated");
+        }
+        // OUT_OF_DATE means the swapchain can no longer be used at all; it must
+        // be rebuilt and this frame cannot be presented.
         RecreateSwapchain();
         passUpdateAfterRecreateSwapchain();
         return RHI_SUCCESS;
     }
-    else if (VK_SUBOPTIMAL_KHR == acquire_image_result)
+
+    if (VK_SUBOPTIMAL_KHR == acquire_image_result)
     {
-        RecreateSwapchain();
-        passUpdateAfterRecreateSwapchain();
-
-        // NULL submit to wait semaphore
-        VkPipelineStageFlags wait_stages[] = {VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT};
-        VkSubmitInfo submit_info = {};
-        submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        submit_info.waitSemaphoreCount = 1;
-        submit_info.pWaitSemaphores = &m_ImageAvailableForRenderSemaphores[m_CurrentFrameIndex];
-        submit_info.pWaitDstStageMask = wait_stages;
-        submit_info.commandBufferCount = 0;
-        submit_info.pCommandBuffers = NULL;
-        submit_info.signalSemaphoreCount = 0;
-        submit_info.pSignalSemaphores = NULL;
-
-        VkResult res_reset_fences = _vkResetFences(m_Device, 1, &m_IsFrameInFlightFences[m_CurrentFrameIndex]);
-        if (VK_SUCCESS != res_reset_fences)
+        // VK_SUBOPTIMAL_KHR means the image is STILL VALID and presentable --
+        // only the surface match is no longer optimal.  Vulkan allows presenting
+        // it.  The old code treated SUBOPTIMAL like OUT_OF_DATE: it rebuilt the
+        // swapchain, did a NULL submit, and returned RHI_SUCCESS (true), which
+        // makes SubmitDrawLists skip the frame before SubmitRendering.  On
+        // Android drivers that keep reporting SUBOPTIMAL (surface transform /
+        // size differs slightly from the swapchain), EVERY frame was skipped and
+        // vkQueuePresentKHR never ran -> permanent black screen.
+        // Continue with this image instead; the resize path rebuilds the
+        // swapchain when it is genuinely required.  The image-available
+        // semaphore is consumed normally by SubmitRendering's queue submit, so
+        // no NULL submit is needed here.
+        static bool s_logged_suboptimal = false;
+        if (!s_logged_suboptimal)
         {
-            LOG_ERROR(ZVulkan, "_vkResetFences failed!");
-            return false;
+            s_logged_suboptimal = true;
+            LOG_WARNING(ZVulkan,
+                        "PrepareBeforePass: acquire SUBOPTIMAL -- continuing (image is still presentable)");
         }
-
-        VkResult res_queue_submit = vkQueueSubmit(((VulkanQueue*)m_GraphicsQueue)->getResource(),
-                                                  1,
-                                                  &submit_info,
-                                                  m_IsFrameInFlightFences[m_CurrentFrameIndex]);
-        if (VK_SUCCESS != res_queue_submit)
-        {
-            LOG_ERROR(ZVulkan, "vkQueueSubmit failed!");
-            return false;
-        }
-        m_CurrentFrameIndex = (m_CurrentFrameIndex + 1) % k_max_frames_in_flight;
-        return RHI_SUCCESS;
     }
-    else
+    else if (VK_SUCCESS != acquire_image_result)
     {
-        if (VK_SUCCESS != acquire_image_result)
-        {
-            LOG_ERROR(ZVulkan, "vkAcquireNextImageKHR failed!");
-            return false;
-        }
+        LOG_ERROR(ZVulkan, "vkAcquireNextImageKHR failed! VkResult={}",
+                  static_cast<int>(acquire_image_result));
+        return false;
     }
 
     // begin command buffer
