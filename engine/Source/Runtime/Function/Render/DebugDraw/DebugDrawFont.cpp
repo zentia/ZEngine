@@ -8,12 +8,26 @@
 
 void DebugDrawFont::LoadFont()
 {
+    // Packaged players carry no editor font.  The old code only *constructed*
+    // a std::runtime_error without throwing, then called fseek(NULL, ...) ->
+    // FORTIFY: fseeko: null FILE* -> abort on Android.
+    // Publish a valid blank atlas instead so Destroy()/GetImageView() stay safe
+    // and debug text simply renders nothing.
+    auto publish_blank_atlas = [this]()
+    {
+        std::vector<float> blank(m_BitmapW * m_BitmapH, 0.0f);
+        GET_SYSTEM(RHI)->CreateGlobalImage(m_FontImage, m_FontImageview,
+                                            m_Allocation, m_BitmapW, m_BitmapH,
+                                            blank.data(), RHIFormat::RHI_FORMAT_R32_SFLOAT);
+    };
+
     std::string str = GET_SYSTEM(ConfigManager)->GetEditorFontPath().string();
     const char* fontFilePath = str.c_str();
     FILE* fontFile = fopen(fontFilePath, "rb");
     if (fontFile == NULL)
     {
-        std::runtime_error("debug draw cannot open font.ttf");
+        publish_blank_atlas();
+        return;
     }
     fseek(fontFile, 0, SEEK_END);
     uint64_t size = ftell(fontFile);
@@ -26,7 +40,9 @@ void DebugDrawFont::LoadFont()
 
     if (!stbtt_InitFont(&fontInfo, fontBuffer, 0))
     {
-        std::runtime_error("debug draw stb init font failed\n");
+        free(fontBuffer);
+        publish_blank_atlas();
+        return;
     }
 
     unsigned char* bitmap = (unsigned char*)calloc(m_BitmapW * m_BitmapH, sizeof(unsigned char));

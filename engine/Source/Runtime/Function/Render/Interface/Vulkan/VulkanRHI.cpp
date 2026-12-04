@@ -275,7 +275,12 @@ bool VulkanRHI::Initialize()
     // 无头判定：WindowSystem 没有主窗口（headless 测试 / 无窗口宿主）时走离屏路径——
     // 跳过 surface / swapchain / present queue。必须在 CreateInstance 之前定，因为
     // instance 扩展（surface）和 device 扩展（swapchain）都按它取舍。
-    m_Headless = (GET_SYSTEM(WindowSystem)->GetMainWindow() == nullptr);
+    // Mobile / embedded hosts have no engine-owned GenericWindow; they push an
+    // ANativeWindow via WindowSystem::SetHostWindowHandle() instead.
+    // GetMainWindow() is always null there, which used to force headless mode
+    // (no swapchain, no present queue) and produce a black screen.
+    // Matches DX12RHI / MetalRHI, which already key off GetNativeWindowHandle().
+    m_Headless = (GET_SYSTEM(WindowSystem)->GetNativeWindowHandle() == nullptr);
     if (m_Headless)
     {
         LOG_INFO(ZVulkan, "headless mode: no main window, skipping surface/swapchain/present queue");
@@ -1331,11 +1336,17 @@ void VulkanRHI::InitializeDebugMessenger()
 void VulkanRHI::CreateWindowSurface()
 {
     GenericWindow* window = GET_SYSTEM(WindowSystem)->GetMainWindow();
+    // Mobile hosts have no engine-owned GenericWindow: CreatePlatformApplication()
+    // returns nullptr and the ANativeWindow lives in WindowSystem's host slot.
+    // CreateVulkanSurface()'s Android branch reads that slot itself (and returns
+    // VK_NOT_READY until the host attaches it), so do not bail out here.
+#if !defined(Z_PLATFORM_ANDROID) && !defined(Z_PLATFORM_OHOS)
     if (!window)
     {
         LOG_ERROR(ZVulkan, "WindowSystem has no main window!");
         return;
     }
+#endif
     VkResult result = CreateVulkanSurface(m_Instance, window, &m_Surface);
     if (result != VK_SUCCESS)
     {
@@ -1478,19 +1489,23 @@ void VulkanRHI::CreateLogicalDevice()
                     "(e.g. ping-pong particle simulation) are unavailable; use RHI::supportsFloatRenderTargets()");
     }
 
-    physical_device_features.samplerAnisotropy = VK_TRUE;
+    // Gate every optional feature on what the device actually reports.
+    // Requesting an unsupported VkPhysicalDeviceFeatures bit makes
+    // vkCreateDevice fail with VK_ERROR_FEATURE_NOT_PRESENT -- several mobile
+    // GPUs (Mali / Adreno) do not implement all of these.
+    physical_device_features.samplerAnisotropy = supported_device_features.samplerAnisotropy;
 
     // support inefficient readback storage buffer
-    physical_device_features.fragmentStoresAndAtomics = VK_TRUE;
+    physical_device_features.fragmentStoresAndAtomics = supported_device_features.fragmentStoresAndAtomics;
 
     // support independent blending
-    physical_device_features.independentBlend = VK_TRUE;
-    physical_device_features.multiViewport = VK_TRUE;
+    physical_device_features.independentBlend = supported_device_features.independentBlend;
+    physical_device_features.multiViewport = supported_device_features.multiViewport;
 
     // support geometry shader
     if (m_EnablePointLightShadow)
     {
-        physical_device_features.geometryShader = VK_TRUE;
+        physical_device_features.geometryShader = supported_device_features.geometryShader;
     }
 
     // -----------------------------------------------------------------
@@ -1655,8 +1670,50 @@ void VulkanRHI::CreateLogicalDevice()
         device_create_info.pNext = &indexing_features;
     }
 
-    if (vkCreateDevice(m_PhysicalDevice, &device_create_info, nullptr, &m_Device) != VK_SUCCESS)
+    VkResult device_result = vkCreateDevice(m_PhysicalDevice, &device_create_info, nullptr, &m_Device);
+
+    // Some mobile drivers reject the descriptor-indexing pNext chain even when
+    // the feature bits were reported.  Fall back to a plain device instead of
+    // losing the whole player.
+    if (device_result != VK_SUCCESS && m_BindlessSupported)
     {
+        LOG_WARNING(ZVulkan,
+                    "vkCreateDevice failed with bindless (VkResult={}), retrying without descriptor indexing",
+                    static_cast<int>(device_result));
+        std::vector<char const*> fallback_exts;
+        for (char const* e : m_DeviceExtensions)
+        {
+            if (std::string(e) == VK_KHR_MAINTENANCE3_EXTENSION_NAME ||
+                std::string(e) == VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)
+            {
+                continue;
+            }
+            fallback_exts.push_back(e);
+        }
+        VkDeviceCreateInfo fallback = device_create_info;
+        fallback.pNext = nullptr;
+        fallback.enabledExtensionCount = static_cast<uint32_t>(fallback_exts.size());
+        fallback.ppEnabledExtensionNames = fallback_exts.empty() ? nullptr : fallback_exts.data();
+        device_result = vkCreateDevice(m_PhysicalDevice, &fallback, nullptr, &m_Device);
+        if (device_result == VK_SUCCESS)
+        {
+            m_BindlessSupported = false;
+            LOG_INFO(ZVulkan, "vkCreateDevice succeeded without bindless descriptor indexing");
+        }
+    }
+
+    if (device_result != VK_SUCCESS)
+    {
+        std::string ext_list;
+        for (char const* e : m_DeviceExtensions)
+        {
+            ext_list += e;
+            ext_list += " ";
+        }
+        LOG_WARNING(ZVulkan,
+                    "vkCreateDevice failed: VkResult={} queues={} bindless={} exts=[{}]",
+                    static_cast<int>(device_result), queue_create_infos.size(),
+                    static_cast<int>(m_BindlessSupported), ext_list);
         LOG_FATAL(ZVulkan, "vk create device");
     }
 

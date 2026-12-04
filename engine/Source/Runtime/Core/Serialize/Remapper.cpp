@@ -31,6 +31,28 @@ bool Remapper::InstanceIDToSerializedObjectIdentifier(int32_t instanceID, Serial
     return true;
 }
 
+bool Remapper::FindInstanceID(const SerializedObjectIdentifier& identifier, int32_t& out_instanceID) const
+{
+    auto&& found = m_SerializedObjectToInstanceID.find(identifier);
+    if (found == m_SerializedObjectToInstanceID.end())
+    {
+        return false;
+    }
+    out_instanceID = found->second;
+    return true;
+}
+
+void Remapper::UnregisterInstanceID(int32_t instanceID)
+{
+    auto&& found = m_InstanceIDToSerializedObject.find(instanceID);
+    if (found == m_InstanceIDToSerializedObject.end())
+    {
+        return;
+    }
+    m_SerializedObjectToInstanceID.erase(found->second);
+    m_InstanceIDToSerializedObject.erase(found);
+}
+
 void Remapper::IncreaseHighestInstanceID(int increment)
 {
     m_HighestInstanceID += increment;

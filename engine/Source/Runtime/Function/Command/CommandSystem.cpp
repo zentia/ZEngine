@@ -286,12 +286,18 @@ bool CommandSystem::Initialize()
         return false;
     }
 
-    // Determine configuration file path
+    // Determine configuration file path: command line > host preset > default.
+    //
+    // Mobile Player has no command line; ZPlayer_Boot writes the packaged
+    // ZEditor.ini path into getConfigFilePath() before START_SYSTEM().  The old
+    // unconditional else-branch overwrote it with <exe dir>/ZEditor.ini
+    // (/system/bin/... on Android), so ConfigManager kept falling back to empty
+    // defaults (no GlobalRenderingRes -> no IBL / camera config -> black screen).
     if (!config_file_path_str.empty())
     {
         config_file_path = config_file_path_str;
     }
-    else
+    else if (config_file_path.empty())
     {
         config_file_path = executable_path.parent_path() / "ZEditor.ini";
     }

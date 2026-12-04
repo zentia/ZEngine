@@ -288,6 +288,23 @@ extern "C" ZPlayerResult ZPlayer_Boot(const ZPlayerBootDesc* desc)
     // 游戏层：Runtime 全部系统 + GameEngine（后者会接管关卡里的角色）。
     RegisterGameRuntime(ToPreferredRHI(desc->preferred_rhi));
 
+    // Host window must be visible to the RHI *before* START_SYSTEM(): every
+    // backend decides headless / swapchain during its Initialize().  Setting it
+    // only afterwards (as the old code did) leaves VulkanRHI headless forever
+    // on Android and the surface never presents.  The block below re-applies
+    // it after init for size / focus logging; SetHostWindowHandle is idempotent.
+    if (auto* window_system = GET_SYSTEM(WindowSystem); window_system != nullptr)
+    {
+        if (g_native_window != nullptr)
+        {
+            window_system->SetHostWindowHandle(g_native_window);
+        }
+        if (g_surface_width > 0 && g_surface_height > 0)
+        {
+            window_system->SetHostWindowSize(g_surface_width, g_surface_height);
+        }
+    }
+
     // 工程路径必须写回 CommandSystem，再启动系统。
     //
     // ProjectInfo（以及若干 importer）是从 CommandSystem::GetProjectPath() /
@@ -304,6 +321,18 @@ extern "C" ZPlayerResult ZPlayer_Boot(const ZPlayerBootDesc* desc)
     if (auto* command_system = GET_SYSTEM(CommandSystem); command_system != nullptr)
     {
         command_system->GetWorkingDir() = working_dir;
+
+        // Mobile has no command line, so CommandSystem defaults its ini path to
+        // <executable dir>/ZEditor.ini (/system/bin/...), which never exists.
+        // Point it at the project's packaged copy so GlobalRenderingRes /
+        // AssetFolder / font URLs are loaded instead of falling back to empty
+        // defaults (empty IBL paths + no camera config -> a black screen).
+        const std::filesystem::path ini_path = working_dir / "ZEditor.ini";
+        if (std::filesystem::exists(ini_path))
+        {
+            command_system->getConfigFilePath() = ini_path;
+            LOG_INFO(ZEngine, "ZPlayer: config file = {}", ini_path.generic_string());
+        }
 
         const std::filesystem::path project_file = FindProjectFile(working_dir);
         if (!project_file.empty())

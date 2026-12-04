@@ -27,9 +27,12 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "Player/PlayerShell.h"
@@ -55,6 +58,10 @@ namespace
     bool        g_destroy_requested {false};
     std::string g_project_root;
     std::string g_files_dir;
+    /// Host-side log mirror.  ADB/logcat is unreliable on some devices; writing
+    /// to externalDataPath makes the boot log readable from the Ubuntu side
+    /// without any shell access.  Empty when external storage is unavailable.
+    std::string g_host_log_path;
 
     void AndroidLog(int priority, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
@@ -64,12 +71,34 @@ namespace
         va_start(args, fmt);
         __android_log_vprint(priority, k_log_tag, fmt, args);
         va_end(args);
+
+        if (!g_host_log_path.empty())
+        {
+            if (FILE* f = std::fopen(g_host_log_path.c_str(), "a"); f != nullptr)
+            {
+                va_list args2;
+                va_start(args2, fmt);
+                std::vfprintf(f, fmt, args2);
+                std::fputc('\n', f);
+                va_end(args2);
+                std::fclose(f);
+            }
+        }
     }
 
-    /// 目录还是文件？AAssetManager 没有直接的类型查询：openDir 对目录返回非
-    /// null（空目录也是），对文件返回 null。
+    /// 目录还是文件？AAssetManager 没有直接的类型查询。
+    ///
+    /// 不能只靠 openDir()：部分 Android 版本对**普通文件**路径也返回一个非 null
+    /// 的空 AAssetDir，于是 .zproject 会被当成目录建出来、文件内容永远不落盘，
+    /// 表现为 "no .zproject found" -> ProjectInfo 初始化 fatal -> 启动即退。
+    /// 先用 open() 试探：能作为 asset 打开的一定是文件。
     bool AssetIsDirectory(AAssetManager* mgr, const std::string& rel)
     {
+        if (AAsset* asset = AAssetManager_open(mgr, rel.c_str(), AASSET_MODE_UNKNOWN); asset != nullptr)
+        {
+            AAsset_close(asset);
+            return false;
+        }
         AAssetDir* dir = AAssetManager_openDir(mgr, rel.c_str());
         if (dir == nullptr)
         {
@@ -197,7 +226,45 @@ namespace
     long long ExtractPackagedAssets(AAssetManager* mgr, const std::filesystem::path& project_root)
     {
         std::vector<AssetEntry> entries;
-        if (!CollectAssetEntries(mgr, k_assets_root, k_assets_root, entries) || entries.empty())
+
+        // Preferred path: an explicit manifest written at packaging time.
+        // AAssetManager_openDir() is not reliable for nested trees across OEMs:
+        // some builds return an empty AAssetDir for regular files, others return
+        // nullptr for real directories, so a whole subtree can silently vanish.
+        // The manifest lists every relative path, so we only ever open() files.
+        const std::string manifest_path = std::string(k_assets_root) + "/.zengine_asset_list";
+        if (AAsset* manifest = AAssetManager_open(mgr, manifest_path.c_str(), AASSET_MODE_BUFFER);
+            manifest != nullptr)
+        {
+            const off_t len = AAsset_getLength(manifest);
+            std::string text(static_cast<size_t>(len), '\0');
+            if (len > 0)
+            {
+                AAsset_read(manifest, text.data(), static_cast<size_t>(len));
+            }
+            AAsset_close(manifest);
+
+            std::istringstream in(text);
+            std::string line;
+            while (std::getline(in, line))
+            {
+                if (!line.empty() && line.back() == '\r')
+                {
+                    line.pop_back();
+                }
+                if (!line.empty())
+                {
+                    entries.push_back({std::string(k_assets_root) + "/" + line, 0, false});
+                }
+            }
+        }
+        else if (!CollectAssetEntries(mgr, k_assets_root, k_assets_root, entries) || entries.empty())
+        {
+            // Legacy packages without a manifest: fall back to directory walk.
+            return -1;
+        }
+
+        if (entries.empty())
         {
             return -1;
         }
@@ -229,6 +296,10 @@ namespace
                 std::filesystem::create_directories(dest, ec);
                 continue;
             }
+
+            // Manifest entries are files only; ensure their parents exist.
+            std::error_code parent_ec;
+            std::filesystem::create_directories(dest.parent_path(), parent_ec);
 
             if (CopyOneAsset(mgr, e.rel_path, dest))
             {
@@ -448,6 +519,25 @@ namespace
 
 extern "C" void android_main(struct android_app* app)
 {
+    // Put every engine log on external storage.  LogSystem (bqlog) derives its
+    // directory from XDG_STATE_HOME on Linux/Android, and that path is visible
+    // from the Ubuntu proot side as /sdcard/Android/data/<pkg>/files.  Without
+    // this the boot log only goes to logcat, which is unreliable on this device.
+    std::string ext_dir;
+    if (app->activity != nullptr && app->activity->externalDataPath != nullptr &&
+        app->activity->externalDataPath[0] != '\0')
+    {
+        ext_dir = app->activity->externalDataPath;
+    }
+    else
+    {
+        ext_dir = "/sdcard/Android/data/com.zengine.player/files";
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(ext_dir, ec);
+    setenv("XDG_STATE_HOME", ext_dir.c_str(), 1);
+    g_host_log_path = ext_dir + "/zengine-host.log";
+
     app->onAppCmd      = OnAppCmd;
     app->onInputEvent  = OnInputEvent;
 

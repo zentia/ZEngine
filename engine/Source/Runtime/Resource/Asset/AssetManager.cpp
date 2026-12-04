@@ -809,6 +809,26 @@ int32_t AssetManager::GetInstanceIDFromPathAndFileID(const std::filesystem::path
     return m_Remapper.GetOrGenerateInstanceID(identifier);
 }
 
+int32_t AssetManager::FindInstanceIDFromPathAndFileID(const std::filesystem::path& path, int64_t localIdentifierInFile)
+{
+    // Read-only on both layers: InsertPathNameInternal(path, false) returns -1
+    // for an unseen path without creating a namespace slot, and
+    // Remapper::FindInstanceID never mints an ID.  This is the query half of
+    // Unity's PersistentManager, paired with MakeObjectPersistentAtFileID above.
+    const int name_space_id = InsertPathNameInternal(path, false);
+    if (name_space_id == -1)
+    {
+        return 0;
+    }
+
+    SerializedObjectIdentifier identifier;
+    identifier.serializedFileIndex = static_cast<uint64_t>(name_space_id);
+    identifier.localIdentifierInFile = localIdentifierInFile;
+
+    int32_t instance_id = 0;
+    return m_Remapper.FindInstanceID(identifier, instance_id) ? instance_id : 0;
+}
+
 SerializedFile* AssetManager::GetSerializedFile(const std::filesystem::path& path, LockFlags lockedFlags)
 {
     return GetSerializedFile(InsertPathNameInternal(path, true), lockedFlags);
