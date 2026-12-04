@@ -540,20 +540,32 @@ extern "C" void android_main(struct android_app* app)
     std::error_code ec;
     std::filesystem::create_directories(ext_dir, ec);
 
+    // Probe a few public roots, most-preferred first.  On Android 11+ the
+    // app-private dir is invisible to other UIDs, and a directory created by
+    // the DSH host may be 0770 root:root (unwritable for this app).  A directory
+    // the app creates itself under /sdcard/Download is owned by this app and is
+    // normally writable, so trying it raises the chance that engine_*.log ends
+    // up somewhere the Ubuntu side can read without ADB.
     std::string log_root = ext_dir;
+    const char* public_roots[] = {
+        "/sdcard/Download/DSH-Go/zengine-logs",
+        "/sdcard/Download/zengine-logs",
+    };
+    for (const char* public_root : public_roots)
     {
-        const std::string public_root = "/sdcard/Download/DSH-Go/zengine-logs";
         std::error_code probe_ec;
         std::filesystem::create_directories(public_root, probe_ec);
-        if (!probe_ec)
+        if (probe_ec)
         {
-            const std::string probe_file = public_root + "/.write_probe";
-            if (FILE* f = std::fopen(probe_file.c_str(), "w"); f != nullptr)
-            {
-                std::fclose(f);
-                std::filesystem::remove(probe_file, probe_ec);
-                log_root = public_root;
-            }
+            continue;
+        }
+        const std::string probe_file = std::string(public_root) + "/.write_probe";
+        if (FILE* f = std::fopen(probe_file.c_str(), "w"); f != nullptr)
+        {
+            std::fclose(f);
+            std::filesystem::remove(probe_file, probe_ec);
+            log_root = public_root;
+            break;
         }
     }
 
