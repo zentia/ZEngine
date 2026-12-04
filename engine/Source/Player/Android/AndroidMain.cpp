@@ -584,6 +584,19 @@ extern "C" void android_main(struct android_app* app)
         int   events = 0;
         void* source = nullptr;
 
+        // Unconditional synchronous loop counter: proves the ALooper loop is
+        // spinning even when g_window_ready is false (in which case it blocks
+        // on events and never calls ZPlayer_Tick).  Written to the host log
+        // file directly, so it does not depend on bqlog's async flush.
+        static uint64_t s_loop_count = 0;
+        ++s_loop_count;
+        if (s_loop_count == 1 || s_loop_count % 60 == 0)
+        {
+            AndroidLog(ANDROID_LOG_INFO, "loop #%llu: window_ready=%d paused=%d",
+                       static_cast<unsigned long long>(s_loop_count),
+                       static_cast<int>(g_window_ready), static_cast<int>(ZPlayer_IsPaused()));
+        }
+
         // 有窗口时用 0 超时（尽快进下一帧），没窗口时阻塞等事件（-1），
         // 免得后台空转烧电。
         const int timeout = g_window_ready ? 0 : -1;
@@ -608,10 +621,23 @@ extern "C" void android_main(struct android_app* app)
 
         if (g_window_ready)
         {
-            // 传 0：让 Player 壳自己按 steady_clock 算 delta。Android 的帧回调
-            // 不保证给出可靠的时间差，自算更稳。
-            if (ZPlayer_Tick(0.0f) == 0)
+            // Synchronous frame counter written straight to the host log file
+            // (AndroidLog does fopen/fputs/fclose, no async bqlog flush needed).
+            // If the engine ever renders, these lines keep appearing; if the
+            // frame loop is stuck before ZPlayer_Tick, only the first one shows.
+            static uint64_t s_frame_count = 0;
+            const int tick_rc = ZPlayer_Tick(0.0f);
+            ++s_frame_count;
+            if (s_frame_count == 1 || s_frame_count % 60 == 0)
             {
+                AndroidLog(ANDROID_LOG_INFO, "frame #%llu: ZPlayer_Tick rc=%d window_ready=%d paused=%d",
+                           static_cast<unsigned long long>(s_frame_count), tick_rc,
+                           static_cast<int>(g_window_ready), static_cast<int>(ZPlayer_IsPaused()));
+            }
+            if (tick_rc == 0)
+            {
+                AndroidLog(ANDROID_LOG_WARN, "frame #%llu: ZPlayer_Tick returned 0, quitting loop",
+                           static_cast<unsigned long long>(s_frame_count));
                 g_destroy_requested = true;
             }
         }

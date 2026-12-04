@@ -69,7 +69,20 @@ void RenderingThread::SubmitRenderFrame()
         std::make_shared<std::vector<RenderCommandPtr>>(s_RenderCommandQueue.StealCommands());
     if (commands->empty())
     {
+        static bool s_logged_empty = false;
+        if (!s_logged_empty)
+        {
+            s_logged_empty = true;
+            LOG_WARNING(ZRender, "SubmitRenderFrame: render command queue EMPTY, no task enqueued");
+        }
         return;
+    }
+
+    static bool s_logged_first = false;
+    if (!s_logged_first)
+    {
+        s_logged_first = true;
+        LOG_INFO(ZRender, "SubmitRenderFrame: first batch has {} commands", commands->size());
     }
 
     EnqueueRenderThreadTask(

@@ -1209,6 +1209,16 @@ void RenderSystem::Tick(float delta_time)
 {
     Z_PROFILE_FUNCTION();
 
+    // One-shot boot diagnostic: confirms the game thread actually reaches the
+    // render tick.  Paired with the synchronous frame counter in AndroidMain.cpp.
+    static bool s_logged_first_render_tick = false;
+    if (!s_logged_first_render_tick)
+    {
+        s_logged_first_render_tick = true;
+        LOG_INFO(ZRender, "RenderSystem: first Tick (parallel={})",
+                 static_cast<int>(ShouldUseParallelRendering()));
+    }
+
     // Apply a pending r.RenderPath switch at a frame boundary (before any work for
     // this frame is enqueued), so the whole frame uses one coherent module.
     ApplyPendingRenderPathChange();

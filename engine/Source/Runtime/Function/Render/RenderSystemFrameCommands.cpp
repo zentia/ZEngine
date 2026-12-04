@@ -1,5 +1,7 @@
 #include "RenderSystemFrameCommands.h"
 
+#include <cstdio>
+
 #include "Runtime/Function/Framework/Level/Level.h"
 #include "Runtime/Function/Framework/World/WorldManager.h"
 #include "Runtime/Function/Render/Interface/RHI.h"
@@ -325,10 +327,29 @@ struct RHISubmitDrawListsCmd final : IRenderCommand
 
     void Execute() override
     {
+        // Runs on the RHI thread.  bqlog is async and may never flush from this
+        // worker, so ALSO append one line synchronously to the public trace file.
+        static bool s_logged_first = false;
+        if (!s_logged_first)
+        {
+            s_logged_first = true;
+            LOG_INFO(ZRender, "RHISubmitDrawListsCmd: first Execute (RHI thread reached)");
+            if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-frame-trace.log", "a"); f != nullptr)
+            {
+                std::fputs("RHISubmitDrawListsCmd reached RHI thread\n", f);
+                std::fclose(f);
+            }
+        }
+
         if (system != nullptr && system->m_Rhi != nullptr && system->m_RenderPipeline != nullptr)
         {
             const RHIDrawList& draw_list = system->GetFrameDrawList(frame_draw_list_slot);
             system->m_RenderPipeline->SubmitDrawLists(system->m_Rhi, system->m_RenderResource, draw_list);
+        }
+        else
+        {
+            LOG_ERROR(ZRender, "RHISubmitDrawListsCmd: null rhi={} pipeline={}",
+                      static_cast<int>(system && system->m_Rhi), static_cast<int>(system && system->m_RenderPipeline));
         }
     }
 
@@ -347,6 +368,20 @@ struct RenderDispatchRHICommandsCmd final : IRenderCommand
 
     void Execute() override
     {
+        // Runs on the render thread.  One-shot: proves the render worker is
+        // consuming the batch.  Also synchronous trace (bqlog is async).
+        static bool s_logged_first = false;
+        if (!s_logged_first)
+        {
+            s_logged_first = true;
+            LOG_INFO(ZRender, "RenderDispatchRHICommandsCmd: first Execute (render thread reached)");
+            if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-frame-trace.log", "a"); f != nullptr)
+            {
+                std::fputs("RenderDispatchRHICommandsCmd reached render thread\n", f);
+                std::fclose(f);
+            }
+        }
+
         if (system != nullptr)
         {
             RenderingThread::EnqueueRHICommand(std::make_unique<RHIPrepareContextCmd>(system));
