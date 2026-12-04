@@ -404,6 +404,37 @@ ZEngine 保持前台，确认 `chain.present=True` / `PRESENT_OK` 与
 `screencap` / 目视非黑。三线程并行渲染在 Android 上失效的根因
 （worker 未消费命令）尚未定位，单线程是产品级兜底而非根因修复。
 
+## 6.7 第 14 轮：单线程生效但首帧卡在粒子初始化；Android 跳过粒子
+
+装 00:07 单线程兜底版后，日志首次出现
+`RenderSystem: first Tick (parallel=0)` —— 单线程路径确实生效。但：
+- 之后是 `[E] [ZVulkan] vkAllocateDescriptorSets failed!`、
+  `[I] [ZParticle] allocate normal and depth descriptor set done`、
+  然后 `LoadTextureHDR` 打印 `.../asset/texture/default/spark.HDR`；
+- 日志到此为止（2 分钟不增长、无 paused/shutdown），host log 最新段
+  **没有 `frame #1`**（`frame #1` 在 `ZPlayer_Tick` 返回后才写），说明
+  第一帧 `ZPlayer_Tick` 没有返回；前台回退到文件管理。
+
+**推断**（与代码吻合）：`ParticlePass::EnsureAttachmentsInitialized()` 在
+首帧同步做 HDR 解码 + `CreateGlobalImage` + descriptor set 分配 +
+queue-submit/wait-fence；`vkAllocateDescriptorSets` 失败后
+`SetupParticleDescriptorSet()` 直接 `throw std::runtime_error`，异常穿过
+`extern "C" ZPlayer_Tick` 边界未捕获 -> 进程终止。这解释了「日志停、
+无 shutdown、Activity 回退」。
+
+**修复**（`6eb49d22`）：Android 上
+`EnsureAttachmentsInitialized()` 与 `InitializeEmitters()` 直接早退
+（粒子暂不可见），让首帧走到 `PrepareBeforePass` / `vkQueuePresentKHR`；
+`TickSingleThreaded` 加同步 `first frame begin/completed` trace 到
+`zengine-logs/zengine-frame-trace.log`；判决脚本新增
+`NO_SINGLE_FRAME` / `FIRST_FRAME_STALLED` / `SINGLE_THREAD_NO_PRESENT`
+分支。编译、验签、脚本自测通过，APK 00:19。
+
+**状态**：仍需装 00:19 版并让 ZEngine 保持前台，确认
+`TickSingleThreaded: first frame completed`、`First frame presented`、
+`PRESENT_OK`，并 `screencap` / 目视非黑。粒子系统在 Android 上被有意
+禁用（产品级取舍：先出画面，粒子后续改异步再恢复）。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
