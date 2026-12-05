@@ -77,7 +77,11 @@ void main()
     // history we write for next frame.
     const float kFireflyMax = 64.0;
     vec3 current = texture(in_color, in_uv).rgb;
-    current = clamp(current, vec3(0.0), vec3(kFireflyMax));
+    // clamp() alone does not remove NaN/Inf reliably on all GLSL ES drivers.
+    // A non-finite current sample would poison the neighbourhood statistics,
+    // the variance clip and the history written for the next frame.
+    bvec3 finite_current = lessThan(abs(current), vec3(1e30));
+    current = mix(vec3(0.0), clamp(current, vec3(0.0), vec3(kFireflyMax)), finite_current);
 
     // ---- 1. 3x3 neighbourhood of the current frame, in YCoCg ------------------------
     // YCoCg because clipping an AABB in RGB lets a bright red history survive inside a
@@ -91,8 +95,9 @@ void main()
     {
         for (int x = -1; x <= 1; ++x)
         {
-            vec3 s = clamp(texture(in_color, in_uv + vec2(float(x), float(y)) * texel).rgb,
-                           vec3(0.0), vec3(kFireflyMax));
+            vec3 raw_s = texture(in_color, in_uv + vec2(float(x), float(y)) * texel).rgb;
+            bvec3 finite_s = lessThan(abs(raw_s), vec3(1e30));
+            vec3 s = mix(vec3(0.0), clamp(raw_s, vec3(0.0), vec3(kFireflyMax)), finite_s);
             s = RgbToYcocg(s);
             nmin = min(nmin, s);
             nmax = max(nmax, s);
@@ -126,7 +131,9 @@ void main()
     bool behind = prev_w <= 0.0;
     bool reset = (ubo.params.y > 0.5) || offscreen || behind;
 
-    vec3 history = clamp(texture(in_history, prev_uv).rgb, vec3(0.0), vec3(kFireflyMax));
+    vec3 raw_history = texture(in_history, prev_uv).rgb;
+    bvec3 finite_history = lessThan(abs(raw_history), vec3(1e30));
+    vec3 history = mix(vec3(0.0), clamp(raw_history, vec3(0.0), vec3(kFireflyMax)), finite_history);
     vec3 history_ycocg = RgbToYcocg(history);
 
     // ---- 4. Variance clipping (Karis, "High Quality Temporal Supersampling") --------
@@ -148,7 +155,9 @@ void main()
         blend = 1.0;
     }
 
-    vec3 resolved = mix(history, current, blend);
+    // mix() is x*(1-a)+y*a, so NaN*0 still yields NaN. Assign directly on
+    // reset instead of relying on blend==1 to discard an uninitialised history.
+    vec3 resolved = reset ? current : mix(history, current, blend);
 
     out_color = vec4(resolved, 1.0);
     // Same value into both targets: next frame reads this as its history.

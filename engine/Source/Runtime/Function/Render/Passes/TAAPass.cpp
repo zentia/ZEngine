@@ -72,7 +72,10 @@ void TAAPass::SetupRenderPass()
         attachment.flags = 0;
         attachment.format = m_HdrFormat;
         attachment.samples = RHI_SAMPLE_COUNT_1_BIT;
-        attachment.loadOp = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
+        // These targets are freshly allocated device-local images; DONT_CARE
+        // leaves undefined contents that the resolve samples as history. Clear
+        // both so no uninitialised float can reach the resolve or bloom chain.
+        attachment.loadOp = RHI_ATTACHMENT_LOAD_OP_CLEAR;
         attachment.storeOp = RHI_ATTACHMENT_STORE_OP_STORE;
         attachment.stencilLoadOp = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachment.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -577,8 +580,11 @@ void TAAPass::Draw()
     begin_info.framebuffer = framebuffer;
     begin_info.renderArea.offset = {0, 0};
     begin_info.renderArea.extent = {m_Width, m_Height};
-    begin_info.clearValueCount = 0;
-    begin_info.pClearValues = nullptr;
+    RHIClearValue clear_values[2] = {};
+    clear_values[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    clear_values[1].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    begin_info.clearValueCount = 2;
+    begin_info.pClearValues = clear_values;
 
     m_Rhi->CmdBeginRenderPassPFN(command_buffer, &begin_info, RHI_SUBPASS_CONTENTS_INLINE);
 
