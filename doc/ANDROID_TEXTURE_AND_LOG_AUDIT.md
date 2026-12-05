@@ -100,9 +100,22 @@ scripts/import_project_textures.sh [project_dir] [zeditor_binary]
 正统导入管线，与 AGENTS.md 的 `no-.meta` / `_Generated` 约定一致。
 其余两条候选路径（B 打包脚本离线 cook、C 运行时源图兜底）未采用。
 
-**待真机复验**：装 09:56 版启动，确认
-`Material: legacy texture path ... could not be resolved` 警告消失、
-材质贴图生效。日志清理与贴图产物都已编入同一个包。
+### 真机复验通过（09:58 启动段）
+
+装 09:56 版并启动后，`engine_20261205_2.log` 最新段 466 行：
+
+| 指标 | 数量 |
+|---|---|
+| `legacy texture path` / `could not be resolved` | **0**（贴图 warning 消失） |
+| `BindlessTonemapPass::Draw: ENTRY` / `Tonemap should write RED` | **0**（刷屏日志消失） |
+| `First frame presented` | 1 |
+| `TickSingleThreaded: first frame completed` | 1 |
+| `vkAllocateDescriptorSets failed` / `vkQueuePresentKHR failed` | 0 |
+| `[E]` / `[F]` / Exception | 1（仅 `VK_LAYER_KHRONOS_validation` 不可用，无害） |
+
+`scripts/verify_android_frame.py` 仍判 `PRESENT_OK`，`chain.present=True`；
+host log 到 `frame #7620`。日志清理与贴图导入产物两项都已在真机生效，
+且没有引入崩溃或 present 失败。
 
 ## 3. 产物
 
