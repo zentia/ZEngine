@@ -596,6 +596,14 @@ void CameraComponent::TickThirdPersonCamera(float delta_time)
     m_Up = orbit * Vector3::UNIT_Z;
     m_Left = m_Up.crossProduct(m_Forward);
 
+    static uint32_t s_up_diag = 0;
+    if (++s_up_diag >= 60)
+    {
+        s_up_diag = 0;
+        LOG_INFO(ZCamera, "tp up=({:.2f},{:.2f},{:.2f}) fwd=({:.2f},{:.2f},{:.2f}) left=({:.2f},{:.2f},{:.2f})",
+                 m_Up.x, m_Up.y, m_Up.z, m_Forward.x, m_Forward.y, m_Forward.z,
+                 m_Left.x, m_Left.y, m_Left.z);
+    }
     Matrix4x4 desired_mat = Math::MakeLookAtMatrix(m_Position, m_Position + m_Forward, m_Up);
 
     if (RenderSwapContext* swap_context = TryGetSwapContext())

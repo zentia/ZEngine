@@ -104,6 +104,15 @@ void RenderResource::UpdatePerFrameBuffer(std::shared_ptr<RenderScene> render_sc
         }
     }
 
+    // Keep the camera's own aspect in sync with the real viewport. The projection
+    // uses an explicit override below, but frustum culling, CSM splits, Nanite and
+    // the scripting API all read camera->getAspect(); leaving the authored 1280x768
+    // value makes those see a portrait camera on a landscape surface.
+    if (viewport_aspect != camera->getAspect())
+    {
+        camera->SetAspect(viewport_aspect);
+    }
+
     Matrix4x4 proj_matrix = camera->GetProjectionMatrix();
     if (viewport_aspect > 0.0f)
     {
@@ -111,6 +120,18 @@ void RenderResource::UpdatePerFrameBuffer(std::shared_ptr<RenderScene> render_sc
     }
     Vector3 camera_position = camera->position();
     Matrix4x4 proj_view_matrix = proj_matrix * view_matrix;
+    static uint32_t s_ad[2] = {0,0};
+    const int vi = static_cast<int>(viewport_type);
+    if (++s_ad[vi] >= 60)
+    {
+        s_ad[vi] = 0;
+        RHI* rhid = GET_SYSTEM(RHI);
+        RHIViewport* vg = rhid ? rhid->GetViewport(ViewportType::game) : nullptr;
+        LOG_INFO(ZRender, "aspect diag vp={} cam_aspect={:.4f} vp_aspect={:.4f} game_vp={:.0f}x{:.0f} proj=[{:.4f},{:.4f}]",
+                 static_cast<int>(viewport_type), camera->getAspect(), viewport_aspect,
+                 vg ? vg->width : -1.0f, vg ? vg->height : -1.0f,
+                 proj_matrix.m_Mat[0][0], proj_matrix.m_Mat[1][1]);
+    }
 
     const size_t viewport_index = static_cast<size_t>(viewport_type);
 
