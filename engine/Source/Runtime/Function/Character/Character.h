@@ -29,12 +29,7 @@ private:
 
     Vector3 m_Position;
     Quaternion m_Rotation;
-
     std::shared_ptr<GameObject> m_CharacterObject;
-
-    // hack for setting rotation frame buffer
-    Quaternion m_RotationBuffer;
-    bool m_RotationDirty {false};
 
     CameraMode m_OriginalCameraMode;
     bool m_IsFreeCamera {false};

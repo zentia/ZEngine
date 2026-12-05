@@ -55,24 +55,17 @@ void Character::Tick(float delta_time)
 
     Transform* transform_component = m_CharacterObject->tryGetComponent(Transform);
 
-    if (m_RotationDirty)
-    {
-        transform_component->SetLocalRotation(m_RotationBuffer);
-        m_RotationDirty = false;
-    }
-
     const MotorComponent* motor_component = m_CharacterObject->tryGetComponentConst(MotorComponent);
     if (motor_component == nullptr)
     {
         return;
     }
 
-    if (motor_component->getIsMoving())
-    {
-        m_RotationBuffer = m_Rotation;
-        transform_component->SetLocalRotation(m_RotationBuffer);
-        m_RotationDirty = true;
-    }
+    // Always publish the character's authored rotation (camera yaw writes it
+    // directly). Gating this on getIsMoving() meant a stationary turn never
+    // reached the Transform, so MotorComponent computed forward/left from a
+    // stale rotation and the next movement went sideways.
+    transform_component->SetLocalRotation(m_Rotation);
 
     const Vector3& new_position = motor_component->getTargetPosition();
 
