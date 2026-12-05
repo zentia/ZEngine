@@ -75,24 +75,30 @@ void RenderResource::UpdatePerFrameBuffer(std::shared_ptr<RenderScene> render_sc
         // Only advance the Halton sequence while the camera actually moves. With a
         // static view the jittered reprojection keeps sampling history at a slightly
         // different sub-pixel each frame, so TAA never converges and the whole image
-        // shimmers. Freezing the jitter makes clip_to_world and world_to_prev_clip
-        // agree exactly, while a moving camera still gets full sub-pixel supersampling.
-        static Matrix4x4 s_last_jitter_view = Matrix4x4::ZERO;
-        static bool s_have_jitter_view = false;
-        bool view_changed = !s_have_jitter_view;
-        for (int r = 0; r < 4 && !view_changed; ++r)
+        // shimmers. UpdatePerFrameBuffer runs once PER camera, so the previous view
+        // has to be keyed by camera pointer rather than a single static value.
+        static const RenderCamera* s_jitter_cams[2] = {nullptr, nullptr};
+        static Matrix4x4 s_jitter_views[2] = {Matrix4x4::ZERO, Matrix4x4::ZERO};
+        const RenderCamera* cam_ptr = camera.get();
+        int slot = -1;
+        for (int k = 0; k < 2; ++k) { if (s_jitter_cams[k] == cam_ptr) { slot = k; break; } }
+        if (slot < 0) { slot = (s_jitter_cams[0] == nullptr) ? 0 : 1; s_jitter_cams[slot] = cam_ptr; }
+        bool view_changed = (s_jitter_views[slot] == Matrix4x4::ZERO);
+        if (!view_changed)
         {
-            for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4 && !view_changed; ++r)
             {
-                if (view_matrix.m_Mat[r][c] != s_last_jitter_view.m_Mat[r][c])
+                for (int c = 0; c < 4; ++c)
                 {
-                    view_changed = true;
-                    break;
+                    if (std::abs(view_matrix.m_Mat[r][c] - s_jitter_views[slot].m_Mat[r][c]) > 1e-5f)
+                    {
+                        view_changed = true;
+                        break;
+                    }
                 }
             }
         }
-        s_last_jitter_view = view_matrix;
-        s_have_jitter_view = true;
+        s_jitter_views[slot] = view_matrix;
 
         if (view_changed)
         {
@@ -140,18 +146,6 @@ void RenderResource::UpdatePerFrameBuffer(std::shared_ptr<RenderScene> render_sc
             else                        { fix = Matrix4x4(0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1); }
             proj_view_matrix = fix * proj_view_matrix;
         }
-    }
-    static uint32_t s_ad[2] = {0,0};
-    const int vi = static_cast<int>(viewport_type);
-    if (++s_ad[vi] >= 60)
-    {
-        s_ad[vi] = 0;
-        RHI* rhid = GET_SYSTEM(RHI);
-        RHIViewport* vg = rhid ? rhid->GetViewport(ViewportType::game) : nullptr;
-        LOG_INFO(ZRender, "aspect diag vp={} cam_aspect={:.4f} vp_aspect={:.4f} game_vp={:.0f}x{:.0f} proj=[{:.4f},{:.4f}]",
-                 static_cast<int>(viewport_type), camera->getAspect(), viewport_aspect,
-                 vg ? vg->width : -1.0f, vg ? vg->height : -1.0f,
-                 proj_matrix.m_Mat[0][0], proj_matrix.m_Mat[1][1]);
     }
 
     const size_t viewport_index = static_cast<size_t>(viewport_type);
