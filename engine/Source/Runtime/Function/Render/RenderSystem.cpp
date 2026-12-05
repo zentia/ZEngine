@@ -952,11 +952,31 @@ void RenderSystem::ProcessSwapData()
 
     if (swap_data.m_GameObjectResourceDesc.has_value())
     {
+        // One-shot diagnostic: "only skybox" means the scene entity table is
+        // empty.  Distinguish "swap data never arrived" from "parts had invalid
+        // bounding boxes" without adding per-frame log spam.
+        static bool s_logged_first_gobject_swap = false;
+        size_t       swap_objects               = 0;
+        size_t       swap_parts                 = 0;
+
         while (!swap_data.m_GameObjectResourceDesc->IsEmpty())
         {
             GameObjectDesc gobject = swap_data.m_GameObjectResourceDesc->GetNextProcessObject();
+            if (!s_logged_first_gobject_swap)
+            {
+                ++swap_objects;
+                swap_parts += gobject.getObjectParts().size();
+            }
             m_RenderScene->UpsertGameObject(m_Rhi, *m_RenderResource, gobject);
             swap_data.m_GameObjectResourceDesc->pop();
+        }
+        if (!s_logged_first_gobject_swap && swap_objects > 0)
+        {
+            s_logged_first_gobject_swap = true;
+            const size_t entity_count = m_RenderScene->m_RenderEntities.size();
+            LOG_INFO(ZRender,
+                     "ProcessSwapData: first GameObject batch objects={} parts={} render_entities={}",
+                     swap_objects, swap_parts, entity_count);
         }
         m_SwapContext.ResetGameObjectResourceSwapData();
     }
