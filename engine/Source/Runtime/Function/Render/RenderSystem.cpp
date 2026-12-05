@@ -1502,6 +1502,18 @@ void RenderSystem::TickRenderThread(float delta_time)
         }
 
         m_RenderScene->UpdateVisibleObjects(render_resource, camera);
+
+        static bool s_logged_first_visibility = false;
+        if (!s_logged_first_visibility)
+        {
+            s_logged_first_visibility = true;
+            LOG_INFO(ZRender,
+                     "UpdateVisibleObjects: entities={} game_visible={} sky={} opaque={}",
+                     m_RenderScene->m_RenderEntities.size(),
+                     m_RenderScene->GetMainCameraVisibleMeshNodes(ViewportType::game).size(),
+                     m_RenderScene->GetMainCameraSkyMeshNodes(ViewportType::game).size(),
+                     m_RenderScene->GetMainCameraOpaqueMeshNodes(ViewportType::game).size());
+        }
     }
 
     // 阶段 58：Apple/Metal 走的就是这条非 DX12 单线程分支，而它以前从来不推进
@@ -1825,11 +1837,28 @@ void RenderSystem::ProcessSwapData()
     // update game object if needed
     if (swap_data.m_GameObjectResourceDesc.has_value())
     {
+        static bool s_logged_first_gobject_swap = false;
+        size_t       swap_objects               = 0;
+        size_t       swap_parts                 = 0;
+
         while (!swap_data.m_GameObjectResourceDesc->IsEmpty())
         {
             GameObjectDesc gobject = swap_data.m_GameObjectResourceDesc->GetNextProcessObject();
+            if (!s_logged_first_gobject_swap)
+            {
+                ++swap_objects;
+                swap_parts += gobject.getObjectParts().size();
+            }
             m_RenderScene->UpsertGameObject(m_Rhi, *m_RenderResource, gobject);
             swap_data.m_GameObjectResourceDesc->pop();
+        }
+
+        if (!s_logged_first_gobject_swap && swap_objects > 0)
+        {
+            s_logged_first_gobject_swap = true;
+            LOG_INFO(ZRender,
+                     "ProcessSwapData: first GameObject batch objects={} parts={} render_entities={}",
+                     swap_objects, swap_parts, m_RenderScene->m_RenderEntities.size());
         }
 
         // reset game object swap data to a clean state
