@@ -104,8 +104,8 @@ void InputSystem::SyncGameCommands()
         constexpr float kMoveDeadzone = 0.25f;
         if (move.y > kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::forward;
         else if (move.y < -kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::backward;
-        if (move.x < -kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::left;
-        else if (move.x > kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::right;
+        if (move.x < -kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::right;
+        else if (move.x > kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::left;
     }
 
     if (m_EnhancedInput->IsActionActive("Jump"))
