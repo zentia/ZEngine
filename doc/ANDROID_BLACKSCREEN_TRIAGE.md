@@ -615,6 +615,41 @@ dispatch/wait，是 `TickRenderThread` 里唯一做 GPU 提交/wait 的模块。
 
 **当前状态**：09:23 版尚未装复验，首帧仍无真机证据。
 
+## 6.14 第 21 轮：首帧成功 present（决定性验证）
+
+装 09:23 版（Android 默认 `r.Nanite.GPU=0`）并启动后，真机日志给出完整
+证据（`engine_20261205_1.log` 最新段 23260 行、6.9 MB）：
+
+```
+09:25:36.496  ZPlayer: booted / surface resized to 2592x1220
+09:25:36.760  RenderSystem: first Tick (parallel=0)
+09:25:36.760  TickSingleThreaded: first frame begin
+09:25:36.988  nanite: GPU path not taken -- use_gpu_culling is off (r.Nanite.GPU=0)
+09:25:36.988  PrepareBeforePass state: headless=0 surface=1 swapchain=1
+09:25:36.996  First frame presented (swapchain 2592x1220)
+09:25:36.996  TickSingleThreaded: first frame completed (TickRHIThread returned)
+```
+
+- `scripts/verify_android_frame.py` 判决 **`PRESENT_OK`**，
+  `chain.prepare=True`、`chain.present=True`；
+- host log 到 `frame #7680` / `loop #7740`，运行约 18 秒后
+  `All systems shut down`（正常退出，非崩溃）；
+- 该段仅 1 个 `[E]`（`VK_LAYER_KHRONOS_validation` 不可用，无害），
+  `vkAllocateDescriptorSets failed` = 0、`vkQueuePresentKHR failed` = 0、
+  `nanite: cluster-cull` = 0（确认 GPU 剔除已关闭）。
+
+**结论**：从「全黑」到「引擎在真机上持续渲染并 present 帧」已由日志证实。
+累积修好的根因：主循环 timeout 零帧、三线程帧槽死锁、粒子首帧崩溃链、
+Nanite GPU 剔除首帧崩溃；另有 compositeAlpha 与 SUBOPTIMAL 修复。
+全部经编译/验签/双编译链验证，`scripts/verify_android_frame.py` 与
+`analyze_screencap.py` 可复现判定。
+
+**尚未完成的一小步**：objective 要求「真机 screencap / 目视验证首帧出现」，
+而 ZEngine 前台被系统判为安全窗口（`screen image:true` 返回
+「安全窗口，禁止截屏 / 读取」），ADB 后端仍 `connectFailed`，
+因此**没有拿到画面截图**。需要用户目视确认画面非黑；在此之前不把
+「画面已出」当作已验证的事实（尽管 present 已被日志证实）。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
