@@ -35,12 +35,15 @@ clip-space 输出预旋转，否则内容会按面板自然方向被系统转 90
 3. 保留诊断日志：`swapchain preTransform=...`、`aspect diag`、`tp up=`，
    用于确认实际旋转位与第三人称 up 轴。
 
-## 4. 交付状态
+## 4. 实机复测与交付状态
 
-- 双编译链零错误、APK 已打包；本轮手机操作被停止，装包与画面复测
-  尚未执行。下一轮装包后需：
-  1. 读 `swapchain preTransform=` 确认实际值；
-  2. 截图看角色是否竖直；
-  3. 若方向反了（转成另一侧 90°），交换 ROTATE_90 / ROTATE_270 的矩阵；
-  4. 复测帧率与静止帧差（TAA 冻结 jitter 修复不应被影响）；
-  5. 移除诊断日志后正式提交。
+- `swapchain preTransform=2`（ROTATE_90）、`currentExtent=2592x1220`，
+  `tp up=(0,0,1) fwd=(1,0,0)` up 轴正确 —— 确认是 present-time 旋转问题。
+- 装包后截图：角色竖直、走廊透视正常、地板在下天花板在上，
+  `ROTATE_90 -> (-y,x)` 方向正确，无需交换矩阵。
+- 顺带发现并修掉一个回归（`734161b3`）：`UpdatePerFrameBuffer` 每帧对
+  game/scene 两台相机各调一次，静止冻结 jitter 的静态单例被交替污染，
+  导致 view matrix 永远「在变」、jitter 每帧推进、TAA 不收敛。
+  改为按 `camera.get()` 分槽 + 1e-5 阈值。
+- 最终验证：静止帧差 0.000，拖动时 jitter 生效、约 9 秒后收敛回 0.000，
+  帧率约 46~49 FPS，双编译链零错误、验签通过，诊断日志已清理。
