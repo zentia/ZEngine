@@ -95,13 +95,27 @@ def add_payload(base: Path, raw: Path, so: Path, ndk_libcxx: Path,
         if "libc++_shared.so" in libs:
             zout.write(ndk_libcxx, "lib/arm64-v8a/libc++_shared.so",
                        compress_type=zipfile.ZIP_STORED)
+        # Platform-cooked texture variants live under
+        # Intermediate/Cooked/Android/_Generated/Textures/<rel>. The player
+        # resolves the same <rel> under asset/ (via GetGeneratedTexturePath),
+        # so overlay those bytes onto the editor-preview BC7 products instead of
+        # shipping a second, unreferenced copy.
+        cooked = project / "Intermediate" / "Cooked" / "Android"
+        overlay: dict[str, Path] = {}
+        if cooked.is_dir():
+            for f in cooked.rglob("*.zasset"):
+                rel = str(f.relative_to(cooked)).replace(os.sep, "/")
+                overlay["asset/" + rel] = f
+
         asset_rels: list[str] = []
         for src in sorted(project.rglob("*")):
             if src.is_dir() or ".git" in src.parts:
                 continue
             rel = str(src.relative_to(project)).replace(os.sep, "/")
             asset_rels.append(rel)
-            zout.write(src, "assets/zengine/" + rel)
+            zout.write(overlay.get(rel, src), "assets/zengine/" + rel)
+        if overlay:
+            print(f"cooked texture overlay: {len(overlay)} files -> asset/")
         # Empty Bundles/ is tolerated: PlayerShell::PreparePackagedRuntime()
         # returns false from FindPackagedBuild -> source-tree launch fallback.
         zout.writestr("assets/zengine/Build/Android/Bundles/.keep", "")

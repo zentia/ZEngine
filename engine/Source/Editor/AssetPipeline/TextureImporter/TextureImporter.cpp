@@ -233,7 +233,7 @@ namespace
             }
         }
 
-        static const char* kSiblingExts[] = {".png", ".jpg", ".jpeg", ".tga", ".bmp"};
+        static const char* kSiblingExts[] = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr"};
         std::error_code ec;
         for (const char* ext : kSiblingExts)
         {
@@ -242,6 +242,37 @@ namespace
             if (std::filesystem::exists(candidate, ec) && !ec)
             {
                 return candidate;
+            }
+        }
+
+        // ImportProjectTextures' first-time seeding writes the product under
+        // <content>/_Generated/Textures/<rel>.zasset but does NOT register a
+        // SourceAssetRegistry entry, so a cook cannot resolve the source image.
+        // Invert GetGeneratedTexturePath(): strip the generated bucket prefix,
+        // mirror the relative path back under the content root, and probe the
+        // source extensions (the product only changed its extension).
+        ProjectInfo* project_info = GET_SYSTEM(ProjectInfo);
+        if (project_info != nullptr)
+        {
+            const std::filesystem::path bucket = project_info->GetGeneratedTexturesRoot();
+            const std::filesystem::path content = project_info->GetProjectContent();
+            if (!bucket.empty() && !content.empty())
+            {
+                const std::filesystem::path rel = std::filesystem::relative(zasset_abs, bucket, ec);
+                if (!ec && !rel.empty() && rel.generic_string().find("..") != 0)
+                {
+                    std::filesystem::path source_stem = content / rel;
+                    source_stem.replace_extension();
+                    for (const char* ext : kSiblingExts)
+                    {
+                        std::filesystem::path candidate = source_stem;
+                        candidate.replace_extension(ext);
+                        if (std::filesystem::exists(candidate, ec) && !ec)
+                        {
+                            return candidate;
+                        }
+                    }
+                }
             }
         }
         return std::nullopt;
@@ -261,7 +292,19 @@ namespace
                 return stored->GetEffective(target);
             }
         }
-        return defaults.GetEffective(target);
+        TextureImporterSettings::PlatformSettings effective = defaults.GetEffective(target);
+        // Mobile GPUs do not sample BC7. When no per-asset override exists, cook
+        // their platform variants to ASTC 4x4 (all mobile backends can decode it).
+        const bool mobile_target =
+            target == TextureImporterSettings::BuildTarget::Android ||
+            target == TextureImporterSettings::BuildTarget::iOS ||
+            target == TextureImporterSettings::BuildTarget::OHOS ||
+            target == TextureImporterSettings::BuildTarget::WebGL;
+        if (mobile_target && effective.format == TextureImporterSettings::Format::BC7)
+        {
+            effective.format = TextureImporterSettings::Format::ASTC4x4;
+        }
+        return effective;
     }
 
     // -------- DDC value blob (cooked Texture2D payload) ----------------------
@@ -916,8 +959,11 @@ int TextureImporter::CookProjectTextures(TextureImporterSettings::BuildTarget ta
     TextureImporterSettings default_texture_settings;
     {
         TextureImporter defaults_probe;
-        if (const auto* typed_defaults =
-                dynamic_cast<const TextureImporterSettings*>(defaults_probe.GetDefaultSettings().get()))
+        // Keep the unique_ptr alive: calling .get() on a temporary destroys it
+        // at the end of the condition expression, leaving a dangling pointer for
+        // the copy below (which reads a std::string and throws length_error).
+        const std::unique_ptr<AssetImporterSettings> probe_settings = defaults_probe.GetDefaultSettings();
+        if (const auto* typed_defaults = dynamic_cast<const TextureImporterSettings*>(probe_settings.get()))
         {
             default_texture_settings = *typed_defaults;
         }

@@ -281,6 +281,74 @@ void VulkanUtil::CreateGlobalImage(RHI* rhi,
 
     VkDeviceSize texture_byte_size;
     VkFormat vulkan_image_format;
+    const uint32_t mip_levels =
+        (miplevels != 0) ? miplevels
+                         : static_cast<uint32_t>(floor(log2(std::max(texture_image_width, texture_image_height)))) + 1;
+
+    // Block-compressed cooked variants (BC* / ASTC / ETC) carry a pre-built
+    // mip chain in one tightly packed blob. For those, the upload path below
+    // must use per-mip regions instead of a single level-0 copy, must NOT run
+    // vkCmdBlit-based mip generation (blit is illegal on compressed formats),
+    // and must transition every mip level. `block_info` is empty for the
+    // legacy uncompressed formats and the existing switch handles those as-is.
+    struct BlockInfo
+    {
+        uint32_t block_width;
+        uint32_t block_height;
+        uint32_t block_bytes;
+        bool     compressed;
+    };
+    BlockInfo block {0, 0, 0, false};
+    const int fmt_ordinal = static_cast<int>(texture_image_format);
+    if (fmt_ordinal >= static_cast<int>(RHIFormat::RHI_FORMAT_BC1_RGB_UNORM_BLOCK) &&
+        fmt_ordinal <= static_cast<int>(RHIFormat::RHI_FORMAT_BC7_SRGB_BLOCK))
+    {
+        const bool bc1_or_bc4 =
+            (fmt_ordinal >= static_cast<int>(RHIFormat::RHI_FORMAT_BC1_RGB_UNORM_BLOCK) &&
+             fmt_ordinal <= static_cast<int>(RHIFormat::RHI_FORMAT_BC1_RGBA_SRGB_BLOCK)) ||
+            (fmt_ordinal >= static_cast<int>(RHIFormat::RHI_FORMAT_BC4_UNORM_BLOCK) &&
+             fmt_ordinal <= static_cast<int>(RHIFormat::RHI_FORMAT_BC5_SNORM_BLOCK) &&
+             (fmt_ordinal == static_cast<int>(RHIFormat::RHI_FORMAT_BC4_UNORM_BLOCK) ||
+              fmt_ordinal == static_cast<int>(RHIFormat::RHI_FORMAT_BC4_SNORM_BLOCK)));
+        block = {4, 4, bc1_or_bc4 ? 8u : 16u, true};
+    }
+    else if (fmt_ordinal >= static_cast<int>(RHIFormat::RHI_FORMAT_ETC2_R8G8B8_UNORM_BLOCK) &&
+             fmt_ordinal <= static_cast<int>(RHIFormat::RHI_FORMAT_EAC_R11G11_SNORM_BLOCK))
+    {
+        // ETC2 RGB/A1 = 8 bytes per 4x4 block; RGBA8 and EAC = 16 bytes.
+        const bool small =
+            (fmt_ordinal <= static_cast<int>(RHIFormat::RHI_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK));
+        block = {4, 4, small ? 8u : 16u, true};
+    }
+    else if (fmt_ordinal >= static_cast<int>(RHIFormat::RHI_FORMAT_ASTC_4x4_UNORM_BLOCK) &&
+             fmt_ordinal <= static_cast<int>(RHIFormat::RHI_FORMAT_ASTC_12x12_SRGB_BLOCK))
+    {
+        static const uint32_t k_astc_dims[][2] = {
+            {4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6},
+            {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}};
+        const uint32_t idx =
+            (fmt_ordinal - static_cast<int>(RHIFormat::RHI_FORMAT_ASTC_4x4_UNORM_BLOCK)) / 2;
+        if (idx < std::size(k_astc_dims))
+        {
+            block = {k_astc_dims[idx][0], k_astc_dims[idx][1], 16u, true};
+        }
+    }
+
+    if (block.compressed)
+    {
+        // RHIFormat mirrors VkFormat ordinals (both are the Vulkan enum values).
+        vulkan_image_format = static_cast<VkFormat>(fmt_ordinal);
+        texture_byte_size   = 0;
+        for (uint32_t level = 0; level < mip_levels; ++level)
+        {
+            const uint32_t w = std::max(texture_image_width >> level, 1u);
+            const uint32_t h = std::max(texture_image_height >> level, 1u);
+            const uint32_t blocks_x = (w + block.block_width - 1) / block.block_width;
+            const uint32_t blocks_y = (h + block.block_height - 1) / block.block_height;
+            texture_byte_size += static_cast<VkDeviceSize>(blocks_x) * blocks_y * block.block_bytes;
+        }
+    }
+    else
     switch (texture_image_format)
     {
         case RHIFormat::RHI_FORMAT_R8G8B8_UNORM:
@@ -337,10 +405,6 @@ void VulkanUtil::CreateGlobalImage(RHI* rhi,
     memcpy(data, texture_image_pixels, static_cast<size_t>(texture_byte_size));
     vkUnmapMemory(static_cast<VulkanRHI*>(rhi)->m_Device, inefficient_staging_buffer_memory);
 
-    // generate mipmapped image
-    uint32_t mip_levels =
-        (miplevels != 0) ? miplevels : floor(log2(std::max(texture_image_width, texture_image_height))) + 1;
-
     // use the vmaAllocator to allocate asset texture image
     VkImageCreateInfo image_create_info {};
     image_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -370,24 +434,69 @@ void VulkanUtil::CreateGlobalImage(RHI* rhi,
                    NULL);
 
     // layout transitions -- image layout is set from none to destination
-    TransitionImageLayout(
-        rhi, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1, VK_IMAGE_ASPECT_COLOR_BIT);
-    // copy from staging buffer as destination
-    CopyBufferToImage(rhi, inefficient_staging_buffer, image, texture_image_width, texture_image_height, 1);
-    // layout transitions -- image layout is set from destination to shader_read
+    TransitionImageLayout(rhi,
+                          image,
+                          VK_IMAGE_LAYOUT_UNDEFINED,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                          1,
+                          mip_levels,
+                          VK_IMAGE_ASPECT_COLOR_BIT);
+
+    std::vector<VkBufferImageCopy> compressed_regions;
+    if (block.compressed)
+    {
+        VkDeviceSize offset = 0;
+        compressed_regions.reserve(mip_levels);
+        for (uint32_t level = 0; level < mip_levels; ++level)
+        {
+            const uint32_t w = std::max(texture_image_width >> level, 1u);
+            const uint32_t h = std::max(texture_image_height >> level, 1u);
+            const uint32_t blocks_x = (w + block.block_width - 1) / block.block_width;
+            const uint32_t blocks_y = (h + block.block_height - 1) / block.block_height;
+            const VkDeviceSize level_bytes =
+                static_cast<VkDeviceSize>(blocks_x) * blocks_y * block.block_bytes;
+
+            VkBufferImageCopy region {};
+            region.bufferOffset = offset;
+            region.bufferRowLength = 0;
+            region.bufferImageHeight = 0;
+            region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region.imageSubresource.mipLevel = level;
+            region.imageSubresource.baseArrayLayer = 0;
+            region.imageSubresource.layerCount = 1;
+            region.imageOffset = {0, 0, 0};
+            region.imageExtent = {w, h, 1};
+            compressed_regions.push_back(region);
+            offset += level_bytes;
+        }
+        CopyCompressedMipChainToImage(rhi, inefficient_staging_buffer, image, compressed_regions);
+    }
+    else
+    {
+        CopyBufferToImage(rhi, inefficient_staging_buffer, image, texture_image_width, texture_image_height, 1);
+    }
+
+    // For an uncompressed single-mip upload the mips are blit-generated below,
+    // so the image must be TRANSFER_SRC. A cooked compressed chain is already
+    // complete and blit is illegal on compressed formats: go straight to
+    // SHADER_READ_ONLY_OPTIMAL instead.
     TransitionImageLayout(rhi,
                           image,
                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                          block.compressed ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                           : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                           1,
-                          1,
+                          mip_levels,
                           VK_IMAGE_ASPECT_COLOR_BIT);
 
     vkDestroyBuffer(static_cast<VulkanRHI*>(rhi)->m_Device, inefficient_staging_buffer, nullptr);
     vkFreeMemory(static_cast<VulkanRHI*>(rhi)->m_Device, inefficient_staging_buffer_memory, nullptr);
 
     // generate mipmapped image
-    GenMipmappedImage(rhi, image, texture_image_width, texture_image_height, mip_levels);
+    if (!block.compressed)
+    {
+        GenMipmappedImage(rhi, image, texture_image_width, texture_image_height, mip_levels);
+    }
 
     image_view = CreateImageView(static_cast<VulkanRHI*>(rhi)->m_Device,
                                  image,
@@ -764,6 +873,29 @@ void VulkanUtil::CopyBufferToImage(RHI* rhi,
     region.imageExtent = {width, height, 1};
 
     vkCmdCopyBufferToImage(command_buffer, buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+    static_cast<VulkanRHI*>(rhi)->EndSingleTimeCommands(rhi_command_buffer);
+}
+
+void VulkanUtil::CopyCompressedMipChainToImage(RHI* rhi,
+                                               VkBuffer buffer,
+                                               VkImage image,
+                                               const std::vector<VkBufferImageCopy>& regions)
+{
+    if (rhi == nullptr || regions.empty())
+    {
+        return;
+    }
+
+    RHICommandBuffer* rhi_command_buffer = static_cast<VulkanRHI*>(rhi)->BeginSingleTimeCommands();
+    VkCommandBuffer command_buffer = ((VulkanCommandBuffer*)rhi_command_buffer)->getResource();
+
+    vkCmdCopyBufferToImage(command_buffer,
+                           buffer,
+                           image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           static_cast<uint32_t>(regions.size()),
+                           regions.data());
 
     static_cast<VulkanRHI*>(rhi)->EndSingleTimeCommands(rhi_command_buffer);
 }

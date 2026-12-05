@@ -185,6 +185,18 @@ namespace
         return false;
     }
 
+    bool ActiveBackendIsVulkan()
+    {
+        if (auto render_system = GET_SYSTEM(RenderSystem))
+        {
+            if (RHI* rhi = render_system->GetRHI())
+            {
+                return rhi->getGraphicsAPI() == GraphicsAPI::Vulkan;
+            }
+        }
+        return false;
+    }
+
     // Resolve a cooked Texture2D .zasset for a texture reference and, if it is
     // consumable by the active backend, copy its compressed+mipped payload into
     // a TextureData. Returns nullptr to signal "no cooked variant -- fall back
@@ -242,11 +254,13 @@ namespace
             return nullptr;
         }
 
-        // DX12 can sample BC*; Vulkan's legacy CreateGlobalImage path here does
-        // not yet decode block-compressed uploads (see AGENTS texture-cook
-        // watch-item), so compressed cooked variants are gated to DX12. On any
-        // other backend, fall back to the stb source decode (uncompressed).
-        if (IsBlockCompressedFormatOrdinal(cooked->m_Format) && !ActiveBackendIsDirectX12())
+        // VulkanUtil::CreateGlobalImage now uploads block-compressed cooked
+        // variants directly (per-mip VkBufferImageCopy, no blit mipgen), so
+        // both DX12 and Vulkan can consume them. Other backends still fall back
+        // to the uncompressed stb source decode.
+        const bool backend_samples_compressed =
+            ActiveBackendIsDirectX12() || ActiveBackendIsVulkan();
+        if (IsBlockCompressedFormatOrdinal(cooked->m_Format) && !backend_samples_compressed)
         {
             return nullptr;
         }

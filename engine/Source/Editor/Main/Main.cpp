@@ -227,6 +227,10 @@ namespace
     std::string g_startup_cvar_file;
     bool g_has_startup_cvar_file = false;
 
+    /// `--cook <platform>`: run `asset.cook` once after START_SYSTEM() and exit.
+    /// Lets headless hosts cook platform-specific textures without a console.
+    std::string g_cook_platform;
+
     void applyStartupConsoleVariables()
     {
         ConsoleManager* console = GET_SYSTEM(ConsoleManager);
@@ -468,6 +472,12 @@ namespace
                 pie_stop = true;
                 continue;
             }
+            if (arg == "--cook" && i + 1 < argc)
+            {
+                g_cook_platform = argv[i + 1];
+                ++i;
+                continue;
+            }
             if (arg == "--cvar" && i + 1 < argc)
             {
                 g_startup_cvars.emplace_back(argv[i + 1]);
@@ -502,6 +512,24 @@ namespace
         RegisterEditor();
         START_SYSTEM();
         applyStartupConsoleVariables();
+
+        if (!g_cook_platform.empty())
+        {
+            const std::string command = "asset.cook " + g_cook_platform;
+            bool ok = false;
+            try
+            {
+                ok = GET_SYSTEM(ConsoleManager)->ExecuteString(command);
+            }
+            catch (const std::exception& e)
+            {
+                std::fprintf(stderr, "ZEditor --cook: exception: %s\n", e.what());
+            }
+            std::fprintf(stderr, "ZEditor --cook: '%s' %s\n", command.c_str(), ok ? "ok" : "FAILED");
+            SHUTDOWN_SYSTEM();
+            LogSystem::ForceFlush();
+            return ok ? 0 : 1;
+        }
 
         // 编辑器已经在跑的时候，双击 .zproject 由平台层接住再转到这里（Launcher
         // 只在没有 -p 时跑一次，此刻它早就不在了）。

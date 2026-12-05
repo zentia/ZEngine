@@ -44,4 +44,13 @@ timeout 60 "$ZEDITOR" -p "$ZPROJECT" --pie 2 2>&1 | tail -12 || {
 AFTER=$(find "$PROJECT/asset/_Generated/Textures" -name '*.zasset' 2>/dev/null | wc -l || true)
 echo "Texture2D products after:  $AFTER"
 find "$PROJECT/asset/_Generated/Textures" -name '*.zasset' 2>/dev/null | sed "s|$PROJECT/||" | sort
+
+# Cook the Android (ASTC) variants. Mobile GPUs cannot sample BC7, and the
+# Vulkan backend now uploads block-compressed mip chains directly. The cook is
+# incremental, but a single ASTC 1024x1024 encode can take minutes, so allow
+# enough time and re-run if the timeout cut the pass short.
+echo "Cooking Android ASTC variants..."
+timeout 900 "$ZEDITOR" -p "$ZPROJECT" --cook android 2>&1 | tail -4 || true
+COOKED=$(find "$PROJECT/Intermediate/Cooked/Android" -name '*.zasset' 2>/dev/null | wc -l || true)
+echo "Android cooked variants: $COOKED (expected $AFTER)"
 echo "Done. Re-run scripts/build_android_aarch64_apk.py to package the products."

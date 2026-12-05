@@ -90,6 +90,12 @@ public:
                                       VkImageAspectFlags aspect_mask_bits);
     static void
     CopyBufferToImage(RHI* rhi, VkBuffer buffer, VkImage image, uint32_t width, uint32_t height, uint32_t layer_count);
+    /// Upload a pre-built block-compressed mip chain. `regions` has one entry
+    /// per mip level with its bufferOffset and mip dimensions already filled.
+    static void CopyCompressedMipChainToImage(RHI* rhi,
+                                             VkBuffer buffer,
+                                             VkImage image,
+                                             const std::vector<VkBufferImageCopy>& regions);
     static void GenMipmappedImage(RHI* rhi, VkImage image, uint32_t width, uint32_t height, uint32_t mip_levels);
 
     static VkSampler

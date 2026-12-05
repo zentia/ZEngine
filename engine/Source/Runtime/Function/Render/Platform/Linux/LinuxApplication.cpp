@@ -434,7 +434,11 @@ GenericApplication::MonitorInfo LinuxApplication::GetMonitorWorkAreaForWindow(Ge
 LinuxApplication::LinuxApplication() = default;
 LinuxApplication::~LinuxApplication() = default;
 
-bool LinuxApplication::Initialize(const char*, int, int) { return false; }
+// Headless builds have no X11 display by design. Return true so WindowSystem
+// stays a usable input/event shell (all accessors tolerate a null main window)
+// instead of LOG_FATAL-throwing during START_SYSTEM(), which aborts every
+// non-interactive use of ZEditor (texture import, cook, smoke runs).
+bool LinuxApplication::Initialize(const char*, int, int) { return true; }
 void LinuxApplication::Shutdown() {}
 void LinuxApplication::PollEvents() {}
 void LinuxApplication::SetTitle(const char*) {}
