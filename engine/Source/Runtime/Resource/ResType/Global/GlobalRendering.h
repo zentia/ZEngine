@@ -52,6 +52,8 @@ public:
     ZPROPERTY()
     bool m_EnableTaa {false};
     ZPROPERTY()
+    bool m_EnableBloom {true};
+    ZPROPERTY()
     SkyBoxIrradianceMap m_SkyboxIrradianceMap;
     ZPROPERTY()
     SkyBoxSpecularMap m_SkyboxSpecularMap;

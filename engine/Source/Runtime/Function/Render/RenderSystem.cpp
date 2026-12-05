@@ -1177,7 +1177,8 @@ bool RenderSystem::Initialize()
     // initialize render pipeline
     RenderPipelineInitInfo pipeline_init_info;
     pipeline_init_info.enable_fxaa = global_rendering_res->m_EnableFxaa;
-    pipeline_init_info.enable_taa  = global_rendering_res->m_EnableTaa;
+    pipeline_init_info.enable_taa   = global_rendering_res->m_EnableTaa;
+    pipeline_init_info.enable_bloom = global_rendering_res->m_EnableBloom;
     pipeline_init_info.render_resource = m_RenderResource;
 
     m_RenderPipeline = std::make_shared<RenderPipeline>();
