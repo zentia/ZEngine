@@ -112,20 +112,24 @@ def add_payload(base: Path, raw: Path, so: Path, ndk_libcxx: Path,
             if src.is_dir() or ".git" in src.parts:
                 continue
             rel = str(src.relative_to(project)).replace(os.sep, "/")
-            asset_rels.append(rel)
-            zout.write(overlay.get(rel, src), "assets/zengine/" + rel)
+            # The Player's extraction fingerprint hashes name + size. Write the
+            # REAL byte count of the file we ship (overlay may replace `src`),
+            # otherwise content-only changes never trigger a re-extract.
+            payload = overlay.get(rel, src)
+            asset_rels.append(f"{rel} {payload.stat().st_size}")
+            zout.write(payload, "assets/zengine/" + rel)
         if overlay:
             print(f"cooked texture overlay: {len(overlay)} files -> asset/")
         # Empty Bundles/ is tolerated: PlayerShell::PreparePackagedRuntime()
         # returns false from FindPackagedBuild -> source-tree launch fallback.
         zout.writestr("assets/zengine/Build/Android/Bundles/.keep", "")
-        asset_rels.append("Build/Android/Bundles/.keep")
+        asset_rels.append("Build/Android/Bundles/.keep 0")
         # Bump on every rebuild so ExtractPackagedAssets' content stamp changes:
         # an overwrite install must re-extract, or a stale (wrongly extracted)
         # project tree survives under app-private storage.
-        zout.writestr("assets/zengine/.zengine_build_stamp",
-                      f"{int(time.time())}\n")
-        asset_rels.append(".zengine_build_stamp")
+        stamp_text = f"{int(time.time())}\n"
+        zout.writestr("assets/zengine/.zengine_build_stamp", stamp_text)
+        asset_rels.append(f".zengine_build_stamp {len(stamp_text)}")
         # Explicit manifest: AAssetManager_openDir() is unreliable for nested
         # trees on some devices.  AndroidMain.cpp reads this instead of walking
         # directories, so every project file lands on disk.

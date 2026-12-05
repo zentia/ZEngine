@@ -254,7 +254,34 @@ namespace
                 }
                 if (!line.empty())
                 {
-                    entries.push_back({std::string(k_assets_root) + "/" + line, 0, false});
+                    // New manifest format: "<rel> <size>". Size matters: the
+                    // fingerprint is name + size, so without it a changed
+                    // rendering.global.json (or a cooked texture overlay) never
+                    // triggers re-extraction and the app keeps stale assets.
+                    // Old manifests (path only) fall back to size 0; the extra
+                    // files in the new list still change the hash once.
+                    uint64_t size = 0;
+                    const size_t sep = line.find_last_of(' ');
+                    std::string rel = line;
+                    if (sep != std::string::npos)
+                    {
+                        const std::string tail = line.substr(sep + 1);
+                        bool digits = !tail.empty();
+                        for (const char c : tail)
+                        {
+                            if (c < '0' || c > '9')
+                            {
+                                digits = false;
+                                break;
+                            }
+                        }
+                        if (digits)
+                        {
+                            size = std::strtoull(tail.c_str(), nullptr, 10);
+                            rel = line.substr(0, sep);
+                        }
+                    }
+                    entries.push_back({std::string(k_assets_root) + "/" + rel, size, false});
                 }
             }
         }
@@ -269,7 +296,28 @@ namespace
             return -1;
         }
 
-        const uint64_t stamp = Fingerprint(entries);
+        uint64_t stamp = Fingerprint(entries);
+        // Fold the build stamp's CONTENT into the fingerprint: two builds can
+        // have identical file lists and sizes while shipping different bytes
+        // (e.g. a project JSON edit or a cooked-texture overlay swap).
+        if (AAsset* build_stamp =
+                AAssetManager_open(mgr, (std::string(k_assets_root) + "/.zengine_build_stamp").c_str(),
+                                   AASSET_MODE_BUFFER);
+            build_stamp != nullptr)
+        {
+            const off_t n = AAsset_getLength(build_stamp);
+            std::string text(static_cast<size_t>(n > 0 ? n : 0), '\0');
+            if (n > 0)
+            {
+                AAsset_read(build_stamp, text.data(), static_cast<size_t>(n));
+            }
+            AAsset_close(build_stamp);
+            for (const char c : text)
+            {
+                stamp ^= static_cast<uint64_t>(static_cast<unsigned char>(c));
+                stamp *= 1099511628211ull;
+            }
+        }
         if (stamp != 0 && stamp == ReadStamp(project_root))
         {
             AndroidLog(ANDROID_LOG_INFO, "assets unchanged (stamp %llu), skipping extract",
