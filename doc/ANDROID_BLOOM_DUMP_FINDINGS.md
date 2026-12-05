@@ -69,6 +69,25 @@ NaN 传播、未初始化显存、能量上限、逐通道 clamp 色偏的修复
 连续滤波或 NaN。`textureLod` 作为正式改进保留（`7990f242`）：全屏三角形
 的隐式导数在部分移动驱动上不可靠，后处理用显式 LOD 0 更稳。
 
+## 1c. 最后一轮决定性实验（帧末回读）
+
+把 `DumpChain` 从 `BloomPass::Draw()` 内（独立 command buffer，读到上一帧）移到
+`DesktopRenderPipelineModule::SubmitDrawLists` 的 `SubmitRendering` 之后，并输出
+`meta.txt`（各级尺寸 + 每个 binding 的 UBO `texel_size`）。结果：
+
+- **所有 descriptor 绑定、UBO texel_size、mip 尺寸全部正确**（`meta.txt` 可核对）。
+- **uv 范围正常**：`0.00309..0.99707` / `0.00658..0.99365`，无越界像素。
+- **常量 0 诊断**：downsample 输出常量 0 时 `down_03` 全零，**排除回读假象** ——
+  彩色点确实是 13-tap shader 写进去的。
+- **帧末回读后彩色点仍在**（12/37/0/0），精确核对 13-tap 采样窗口的源值：
+  `down_03=0.688` 而 `down_02` 的 13 个采样点最大仅 0.0029（有一处 0.0000）。
+  值凭空放大约 230 倍，权重和为 1 不可能产生。
+- `textureLod`/`texelFetch`/`clamp`/uv 检查/绑定检查/回读时机全部排除后，
+  剩余嫌疑收敛到 **某个 `Fetch` 采样到了 `in_color` descriptor 之外的图像内容**
+  （可能是 descriptor pool 复用、驱动侧行为或 `UpdateDescriptorSets` 被别处覆盖）。
+  彩色点数值恰为 `TonePreservingCap` 的 cap=2 经 13-tap 权重（1/32 倍数）
+  扩散的结果，与「某 tap 读到极大值被 cap」一致。
+
 ## 2. 已排除 / 待验证
 
 - 已排除：NaN/Inf、未初始化显存、能量上限、色相 clamp、粒子、
@@ -89,11 +108,13 @@ NaN 传播、未初始化显存、能量上限、逐通道 clamp 色偏的修复
 ## 2b. 交付状态
 
 - 当前配置：`enable_taa=true` / `enable_bloom=false` / `enable_fxaa=false`，
-  即唯一实测干净的收尾配置；`7990f242` 保留 `textureLod` 改进，工作区干净。
-- 最终干净配置版 APK 已编译验签，但本轮手机操作被停止，尚未安装；
-  手机当前装的是诊断版（`texelFetch` + `enable_bloom=true`），
-  需要下一轮装回干净版。
-- 诊断开关与回读工具都保留为代码/配置项，随时可复现整套实验。
+  即唯一实测干净的收尾配置；`7990f242` 保留 `textureLod` 改进，
+  `8b2fe37b` 保留帧末回读与 meta 输出，工作区干净。
+- 最终干净配置版 APK 已编译验签并用 adb 安装回手机（19:15）。
+- 诊断开关、回读工具、meta 输出都保留为代码/配置项，随时可复现整套实验。
+- 根因未完全钉死（收敛到某 `Fetch` 读到 descriptor 之外的图像内容），
+  若要继续，下一步应检查 `CreateDescriptorPool` 的复用与
+  `UpdateDescriptorSets` 是否有别处覆盖 bloom 的 set。
 
 ## 3. 下一步
 
