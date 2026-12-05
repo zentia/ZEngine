@@ -121,6 +121,16 @@ void AnimationComponent::Tick(float delta_time)
     // a crossfade) so both paths share the one sampler.
     if (m_Controller != nullptr)
     {
+        // Drive the locomotion state machine from the same motor speed the
+        // legacy blend path scales playback by, so idle/walk/run transitions
+        // agree with actual movement instead of a second source of truth.
+        if (m_ParentObject != nullptr)
+        {
+            if (const MotorComponent* motor = m_ParentObject->tryGetComponentConst(MotorComponent))
+            {
+                m_Animator.SetFloat("speed", Math::Clamp(motor->getSpeedRatio(), 0.0f, 1.0f));
+            }
+        }
         m_Animator.Tick(delta_time);
         AnimationSystem::BuildBlendStateWithClipData(m_Animator.GetBlendState(), m_ClipDataScratch);
         m_Skeleton.ApplyAnimation(m_ClipDataScratch);
