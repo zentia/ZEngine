@@ -42,6 +42,7 @@ public:
                                 RHIDescriptorSet*& pDescriptorSets) override;
     void CreateSwapchain() override;
     void RecreateSwapchain() override;
+    void RecreateSurfaceAndSwapchain() override;
     void CreateSwapchainImageViews() override;
     // Vulkan recovers from Alt-Tab / occlusion reactively via
     // VK_ERROR_OUT_OF_DATE_KHR returned by vkAcquireNextImageKHR or

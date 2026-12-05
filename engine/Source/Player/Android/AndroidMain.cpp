@@ -468,9 +468,11 @@ namespace
                     }
                     // 窗口就绪之后才认为可以渲染：Vulkan 的 surface 需要
                     // ANativeWindow，Boot 早于第一个 INIT_WINDOW 会拿不到。
-                    ZPlayer_SetNativeWindow(app->window);
+                    // Resize first so RecreateSurfaceAndSwapchain() (triggered by
+                    // the re-attach inside SetNativeWindow) sees the new size.
                     ZPlayer_Resize(ANativeWindow_getWidth(app->window),
                                    ANativeWindow_getHeight(app->window));
+                    ZPlayer_SetNativeWindow(app->window);
                     g_window_ready = true;
                 }
                 break;

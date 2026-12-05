@@ -216,6 +216,11 @@ public:
                                         RHIDescriptorSet*& pDescriptorSets) = 0;
     virtual void CreateSwapchain() = 0;
     virtual void RecreateSwapchain() = 0;
+    /// Host window was destroyed and a NEW one attached (Android TERM_WINDOW ->
+    /// INIT_WINDOW after backgrounding).  The old VkSurfaceKHR is bound to the
+    /// destroyed ANativeWindow, so swapchain-only recreation is not enough.
+    /// Default no-op: only Vulkan needs to rebuild the surface itself.
+    virtual void RecreateSurfaceAndSwapchain() {}
     // Called by the editor when the OS window regains input focus (Alt-Tab back,
     // etc.). For DX12 this flags the swapchain as stale so PrepareBeforePass
     // forces a full recreate — recovering from DXGI occlusion / TDR / driver

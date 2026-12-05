@@ -5258,6 +5258,58 @@ void VulkanRHI::RecreateSwapchain()
     CreateFramebufferImageAndView();
 }
 
+void VulkanRHI::RecreateSurfaceAndSwapchain()
+{
+    if (m_Headless || m_Device == nullptr)
+    {
+        return;
+    }
+
+    // Android TERM_WINDOW destroys the ANativeWindow that m_Surface was created
+    // from.  INIT_WINDOW attaches a NEW one: every GPU object referencing the
+    // old surface must go before the surface itself, then everything is rebuilt
+    // from the new host handle in WindowSystem.  Without this, present goes to a
+    // dead surface and the app shows black after returning from background.
+    vkDeviceWaitIdle(m_Device);
+
+    DestroyImageView(m_DepthImageView);
+    vkDestroyImage(m_Device, ((VulkanImage*)m_DepthImage)->getResource(), NULL);
+    vkFreeMemory(m_Device, m_DepthImageMemory, NULL);
+
+    for (auto imageview : m_SwapchainImageviews)
+    {
+        vkDestroyImageView(m_Device, ((VulkanImageView*)imageview)->getResource(), NULL);
+    }
+    vkDestroySwapchainKHR(m_Device, m_Swapchain, NULL);
+    for (VulkanImage*& image : m_SwapchainImageWrappers)
+    {
+        delete image;
+    }
+    m_SwapchainImageWrappers.clear();
+    m_SwapchainImageviews.clear();
+    m_SwapchainImages.clear();
+
+    if (m_Surface != VK_NULL_HANDLE)
+    {
+        vkDestroySurfaceKHR(m_Instance, m_Surface, NULL);
+        m_Surface = VK_NULL_HANDLE;
+    }
+
+    CreateWindowSurface();  // reads the NEW WindowSystem host handle
+    if (m_Surface == VK_NULL_HANDLE)
+    {
+        LOG_ERROR(ZVulkan, "RecreateSurfaceAndSwapchain: new surface unavailable");
+        return;
+    }
+
+    CreateSwapchain();
+    CreateSwapchainImageViews();
+    CreateFramebufferImageAndView();
+    LOG_INFO(ZVulkan,
+             "RecreateSurfaceAndSwapchain: surface + swapchain rebuilt ({}x{})",
+             m_SwapchainExtent.width, m_SwapchainExtent.height);
+}
+
 VkResult VulkanRHI::CreateDebugUtilsMessengerEXT(VkInstance instance,
                                                  const VkDebugUtilsMessengerCreateInfoEXT* pCreateInfo,
                                                  const VkAllocationCallbacks* pAllocator,

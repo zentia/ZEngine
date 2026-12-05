@@ -22,6 +22,7 @@
 #include "Runtime/Function/Command/CommandSystem.h"
 #include "Runtime/Function/Console/ConsoleManager.h"
 #include "Runtime/Function/Framework/GameFramework/GameEngine.h"
+#include "Runtime/Function/Render/Interface/RHI.h"
 #include "Runtime/Function/Render/WindowSystem.h"
 #include "Runtime/Platform/Encoding/EncodingUtils.h"
 #include "Runtime/Project/ProjectInfo.h"
@@ -461,6 +462,10 @@ extern "C" int ZPlayer_Tick(float delta_seconds)
 
 extern "C" void ZPlayer_SetNativeWindow(void* native_window)
 {
+    // Re-attach after TERM_WINDOW: the previous ANativeWindow was destroyed, so
+    // the Vulkan surface (and everything bound to it) must be rebuilt from the
+    // new host handle.  Skip the very first attach (boot already created it).
+    const bool reattach = (native_window != nullptr) && (g_native_window == nullptr) && g_booted;
     g_native_window = native_window;
     LOG_INFO(ZEngine, "ZPlayer: native window {}", native_window != nullptr ? "attached" : "detached");
 
@@ -470,6 +475,14 @@ extern "C" void ZPlayer_SetNativeWindow(void* native_window)
     if (auto* window_system = GET_SYSTEM(WindowSystem); window_system != nullptr)
     {
         window_system->SetHostWindowHandle(native_window);
+    }
+
+    if (reattach)
+    {
+        if (auto* rhi = GET_SYSTEM(RHI); rhi != nullptr)
+        {
+            rhi->RecreateSurfaceAndSwapchain();
+        }
     }
 }
 
