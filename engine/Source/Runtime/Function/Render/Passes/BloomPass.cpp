@@ -15,6 +15,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <system_error>
 
 namespace
 {
@@ -353,7 +356,8 @@ void BloomPass::RebuildTargets(uint32_t width, uint32_t height)
                            target_height,
                            m_HdrFormat,
                            RHI_IMAGE_TILING_OPTIMAL,
-                           RHI_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | RHI_IMAGE_USAGE_SAMPLED_BIT,
+                           RHI_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | RHI_IMAGE_USAGE_SAMPLED_BIT |
+                               RHI_IMAGE_USAGE_TRANSFER_SRC_BIT,
                            RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                            target.image,
                            target.memory,
@@ -642,6 +646,133 @@ void BloomPass::DestroyBindings()
 }
 
 // =====================================================================================
+// Offline diagnosis: read back every mip into raw RGBA16F files.
+// =====================================================================================
+void BloomPass::DumpChain(const char* dump_dir, const char* trigger_file)
+{
+    if (!m_Ready || trigger_file == nullptr || dump_dir == nullptr)
+    {
+        return;
+    }
+    std::error_code fec;
+    if (!std::filesystem::exists(trigger_file, fec) || fec)
+    {
+        return;
+    }
+
+    std::filesystem::create_directories(dump_dir, fec);
+
+    struct NamedTarget
+    {
+        const char* name;
+        const MipTarget* target;
+    };
+    std::vector<NamedTarget> all;
+    for (size_t i = 0; i < m_Down.size(); ++i)
+    {
+        all.push_back({"down", &m_Down[i]});
+    }
+    for (size_t i = 0; i < m_Up.size(); ++i)
+    {
+        all.push_back({"up", &m_Up[i]});
+    }
+    all.push_back({"combine", &m_Output});
+
+    int index_down = 0, index_up = 0;
+    for (const NamedTarget& entry : all)
+    {
+        const MipTarget& t = *entry.target;
+        if (t.image == nullptr || t.width == 0 || t.height == 0)
+        {
+            continue;
+        }
+        const RHIDeviceSize bytes =
+            static_cast<RHIDeviceSize>(t.width) * t.height * 4u * sizeof(uint16_t);
+
+        RHIBuffer* buffer = nullptr;
+        RHIDeviceMemory* memory = nullptr;
+        m_Rhi->CreateBuffer(bytes,
+                            RHI_BUFFER_USAGE_TRANSFER_DST_BIT,
+                            RHI_MEMORY_PROPERTY_HOST_VISIBLE_BIT | RHI_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                            buffer,
+                            memory);
+        if (buffer == nullptr || memory == nullptr)
+        {
+            continue;
+        }
+
+        RHICommandBuffer* cmd = m_Rhi->BeginSingleTimeCommands();
+        if (cmd != nullptr)
+        {
+            RHIImageMemoryBarrier to_src {};
+            to_src.sType = RHI_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            to_src.srcAccessMask = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            to_src.dstAccessMask = RHI_ACCESS_TRANSFER_READ_BIT;
+            to_src.oldLayout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            to_src.newLayout = RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            to_src.srcQueueFamilyIndex = 0xFFFFFFFF; // RHI_QUEUE_FAMILY_IGNORED
+            to_src.dstQueueFamilyIndex = 0xFFFFFFFF;
+            to_src.image = t.image;
+            to_src.subresourceRange.aspectMask = RHI_IMAGE_ASPECT_COLOR_BIT;
+            to_src.subresourceRange.baseMipLevel = 0;
+            to_src.subresourceRange.levelCount = 1;
+            to_src.subresourceRange.baseArrayLayer = 0;
+            to_src.subresourceRange.layerCount = 1;
+            m_Rhi->CmdPipelineBarrier(cmd,
+                                      RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                      RHI_PIPELINE_STAGE_TRANSFER_BIT,
+                                      0, 0, nullptr, 0, nullptr, 1, &to_src);
+
+            RHIBufferImageCopy region {};
+            region.bufferOffset = 0;
+            region.bufferRowLength = 0;
+            region.bufferImageHeight = 0;
+            region.imageSubresource.aspectMask = RHI_IMAGE_ASPECT_COLOR_BIT;
+            region.imageSubresource.mipLevel = 0;
+            region.imageSubresource.baseArrayLayer = 0;
+            region.imageSubresource.layerCount = 1;
+            region.imageOffset = {0, 0, 0};
+            region.imageExtent = {t.width, t.height, 1};
+            m_Rhi->CmdCopyImageToBuffer(cmd, t.image, RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                        buffer, 1, &region);
+
+            RHIImageMemoryBarrier back {};
+            back = to_src;
+            back.srcAccessMask = RHI_ACCESS_TRANSFER_READ_BIT;
+            back.dstAccessMask = RHI_ACCESS_SHADER_READ_BIT;
+            back.oldLayout = RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            back.newLayout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            m_Rhi->CmdPipelineBarrier(cmd,
+                                      RHI_PIPELINE_STAGE_TRANSFER_BIT,
+                                      RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                      0, 0, nullptr, 0, nullptr, 1, &back);
+            m_Rhi->EndSingleTimeCommands(cmd);
+        }
+
+        void* mapped = nullptr;
+        if (m_Rhi->MapMemory(memory, 0, bytes, 0, &mapped) && mapped != nullptr)
+        {
+            char name[160];
+            const char* kind = entry.name;
+            int idx = 0;
+            if (std::strcmp(kind, "down") == 0) { idx = index_down++; }
+            else if (std::strcmp(kind, "up") == 0) { idx = index_up++; }
+            std::snprintf(name, sizeof(name), "%s/%s_%02d_%ux%u.rgba16f", dump_dir, kind, idx, t.width, t.height);
+            if (FILE* f = std::fopen(name, "wb"); f != nullptr)
+            {
+                std::fwrite(mapped, 1, static_cast<size_t>(bytes), f);
+                std::fclose(f);
+            }
+            m_Rhi->UnmapMemory(memory);
+        }
+        m_Rhi->FreeMemory(memory);
+        m_Rhi->DestroyBuffer(buffer);
+    }
+    // One-shot: remove the trigger so we capture exactly one frame.
+    std::filesystem::remove(trigger_file, fec);
+}
+
+// =====================================================================================
 // Public API
 // =====================================================================================
 
@@ -797,4 +928,7 @@ void BloomPass::Draw()
     m_Rhi->PopEvent(command_buffer);
 
     m_Rhi->PopEvent(command_buffer);
+
+    DumpChain("/sdcard/Download/DSH-Go/zengine-dump",
+              "/sdcard/Download/DSH-Go/zengine-dump.flag");
 }

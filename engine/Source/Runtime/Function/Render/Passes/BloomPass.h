@@ -105,6 +105,11 @@ public:
     bool IsEnabled() const { return m_Settings.enabled; }
     bool IsValid() const { return m_Ready; }
 
+    /// Offline frame diagnosis without RenderDoc/PC: when the trigger file
+    /// exists, read back every mip of the bloom chain plus the final combine
+    /// output as raw RGBA16F files into the given directory. No-op otherwise.
+    void DumpChain(const char* dump_dir, const char* trigger_file);
+
 private:
     /// One render target. `framebuffer` is created against the shared single-attachment
     /// render pass, whose size is carried by the framebuffer -- that is what lets one
