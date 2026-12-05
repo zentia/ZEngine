@@ -27,10 +27,17 @@ layout(location = 0) out vec4 out_color;
 // Kill NaN/Inf and cap pathological HDR values before they enter the mip
 // chain, where the tent filters would spread them into saturated coloured blobs.
 const float kBloomCap = 16.0;
+vec3 TonePreservingCap(vec3 c, float cap)
+{
+    c = max(c, vec3(0.0));
+    float peak = max(c.r, max(c.g, c.b));
+    return c * (cap / max(peak, cap));
+}
+
 vec3 Sanitize(vec3 c)
 {
     bvec3 finite = lessThan(abs(c), vec3(1e30));
-    return mix(vec3(0.0), clamp(c, vec3(0.0), vec3(kBloomCap)), finite);
+    return mix(vec3(0.0), TonePreservingCap(c, kBloomCap), finite);
 }
 
 vec3 Fetch(float dx, float dy)

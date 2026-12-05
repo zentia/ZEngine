@@ -39,6 +39,16 @@ const vec3 kLumaWeights = vec3(0.2126, 0.7152, 0.0722);
 // weight each tap by 1/(1+luma) so one firefly pixel inside a dark neighbourhood
 // cannot dominate the whole downsample. Without it a single bright specular dot
 // punches a visible square into the bloom.
+// Cap brightness while PRESERVING the channel ratio. A per-channel clamp turns
+// an extreme HDR value like (100,2,0) into (16,2,0), i.e. a saturated red blob;
+// scaling by the brightest channel keeps the hue and just limits the energy.
+vec3 TonePreservingCap(vec3 c, float cap)
+{
+    c = max(c, vec3(0.0));
+    float peak = max(c.r, max(c.g, c.b));
+    return c * (cap / max(peak, cap));
+}
+
 vec3 KarisAverage(vec3 color)
 {
     float luma = dot(color, kLumaWeights) * 0.25;
@@ -62,7 +72,7 @@ void main()
     // tap (or NaN/Inf) can still push the prefilter output far past the bloom
     // ceiling and turn into a saturated coloured blob after the mip chain.
     bvec3 finite = lessThan(abs(color), vec3(1e30));
-    color = mix(vec3(0.0), clamp(color, vec3(0.0), vec3(16.0)), finite);
+    color = mix(vec3(0.0), TonePreservingCap(color, 16.0), finite);
 
     // Soft knee curve (same shape Unity uses): a hard cutoff leaves a visible seam where
     // brightness crosses the threshold, the knee ramps the contribution in smoothly

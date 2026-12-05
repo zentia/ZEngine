@@ -24,10 +24,17 @@ layout(set = 0, binding = 2) uniform sampler2D in_bloom;
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
+vec3 TonePreservingCap(vec3 c, float cap)
+{
+    c = max(c, vec3(0.0));
+    float peak = max(c.r, max(c.g, c.b));
+    return c * (cap / max(peak, cap));
+}
+
 vec3 Sanitize(vec3 c, float cap)
 {
     bvec3 finite = lessThan(abs(c), vec3(1e30));
-    return mix(vec3(0.0), clamp(c, vec3(0.0), vec3(cap)), finite);
+    return mix(vec3(0.0), TonePreservingCap(c, cap), finite);
 }
 
 void main()
