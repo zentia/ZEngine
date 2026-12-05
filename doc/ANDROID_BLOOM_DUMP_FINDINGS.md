@@ -105,6 +105,29 @@ NaN 传播、未初始化显存、能量上限、逐通道 clamp 色偏的修复
   独立提交（内部 `vkQueueWaitIdle`），回读与主 command buffer 的先后顺序
   需要确认，避免把「读取时机」误判成「写入错误」。
 
+## 1d. 逐级二分到 upsample 的 lower 采样（最后一轮）
+
+`b7eff57a` 的正式改进与最终结论由以下减法实验支撑：
+
+| 实验 | 多帧彩色点 | 结论 |
+|---|---|---|
+| downsample 改 2x2 box + texelFetch | `down_03` 五帧全 0 | **down 链根治** |
+| upsample tent/same 改整数坐标 texelFetch | `up_00` 仍有 | up 链独立问题 |
+| upsample 输出常量 0 | `up_00` 三帧全 0 | 排除回读/framebuffer 假象 |
+| upsample 只输出 `same`（禁用 lower） | 三帧全 0 | `in_same` 干净 |
+| upsample 只输出 `lower` | 1024 / 0 / 0 | **脏值来自 3x3 tent 的 `in_lower` 采样** |
+
+逐级统计一帧完整数据：`up_04`（最粗）干净，`up_03` 首次出现 48 点，
+之后 `up_02=336`、`up_01=1576`、`up_00=6610`，`combine=16796` —— 逐级放大。
+`up_03` 的两个输入（`m_Up[4]`、`m_Down[3]`）在 dump 中都干净，
+且 `meta.txt` 核对每个 binding 的 `texture0` 指针与期望 view 全部 OK
+（无 MISMATCH）。因此宿主侧（绑定、UBO、uv、尺寸、layout、采样方式、
+帧末时机）全部排除，剩余指向 **Adreno 驱动对该小 mip 的间歇性采样异常**。
+
+正式保留的改进（`b7eff57a`）：downsample 改 2x2 box + `texelFetch` 整数坐标
+（down 链已验证五帧干净）；upsample tent/same 也改整数坐标（虽未根治但更稳）。
+`PassBinding` 记录 `texture0`，`meta.txt` 增加指针核对。
+
 ## 2b. 交付状态
 
 - 当前配置：`enable_taa=true` / `enable_bloom=false` / `enable_fxaa=false`，
@@ -112,9 +135,11 @@ NaN 传播、未初始化显存、能量上限、逐通道 clamp 色偏的修复
   `8b2fe37b` 保留帧末回读与 meta 输出，工作区干净。
 - 最终干净配置版 APK 已编译验签并用 adb 安装回手机（19:15）。
 - 诊断开关、回读工具、meta 输出都保留为代码/配置项，随时可复现整套实验。
-- 根因未完全钉死（收敛到某 `Fetch` 读到 descriptor 之外的图像内容），
-  若要继续，下一步应检查 `CreateDescriptorPool` 的复用与
-  `UpdateDescriptorSets` 是否有别处覆盖 bloom 的 set。
+- 根因收敛到 **upsample 的 `in_lower` 采样**：宿主侧全部检查正确、
+  输入图像 dump 干净，指向 Adreno 驱动侧间歇异常。down 链已根治，
+  up 链未根治，所以 `enable_bloom=false` 仍是收尾配置。
+  若要继续，可尝试让 up 链不采样更粗 mip（例如直接单级 bilinear 放大）或
+  换用不同格式的 mip 目标。
 
 ## 3. 下一步
 
