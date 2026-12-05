@@ -11,7 +11,10 @@
 #include "Runtime/Function/Framework/Component/Transform/Transform.h"
 #include "Runtime/Function/Framework/Level/Level.h"
 #include "Runtime/Function/Framework/World/WorldManager.h"
+#include "Runtime/Function/Input/EnhancedInputSystem.h"
 #include "Runtime/Function/Input/InputSystem.h"
+#include "Runtime/Function/Physics/Physics.h"
+#include "Runtime/Function/Physics/PhysicsQuery.h"
 #include "Runtime/Function/Render/RenderCamera.h"
 #include "Runtime/Function/Render/RenderSwapContext.h"
 #include "Runtime/Function/Render/RenderSystem.h"
@@ -494,36 +497,107 @@ void CameraComponent::TickThirdPersonCamera(float delta_time)
 {
     Level* current_level = GET_SYSTEM(WorldManager)->getCurrentActiveLevel();
     std::shared_ptr<Character> current_character = current_level->getCurrentActiveCharacter().lock();
-    if (current_character == nullptr)
+    if (current_character == nullptr || m_CameraRes.m_Parameter == nullptr)
         return;
 
     ThirdPersonCameraParameter* param =
         static_cast<ThirdPersonCameraParameter*>((CameraParameter*)m_CameraRes.m_Parameter);
+    InputSystem* input = GET_SYSTEM(InputSystem);
 
-    Quaternion q_yaw, q_pitch;
+    // ---- Orbit angles -------------------------------------------------------
+    // m_CursorPitch is a stored quaternion (legacy asset field). Keep using it as
+    // the rotation carrier, but clamp the accumulated angle so the orbit cannot
+    // flip over the pole. m_CursorYaw lives on the character rotation.
+    Radian yaw_delta = input->m_CursorDeltaYaw;
+    Radian pitch_delta = input->m_CursorDeltaPitch;
 
-    q_yaw.FromAngleAxis(GET_SYSTEM(InputSystem)->m_CursorDeltaYaw, Vector3::UNIT_Z);
-    q_pitch.FromAngleAxis(GET_SYSTEM(InputSystem)->m_CursorDeltaPitch, Vector3::UNIT_X);
-
-    param->m_CursorPitch = q_pitch * param->m_CursorPitch;
-
-    const float vertical_offset = param->m_VerticalOffset;
-    const float horizontal_offset = param->m_HorizontalOffset;
-    Vector3 offset = Vector3(0, horizontal_offset, vertical_offset);
-
-    Vector3 center_pos = current_character->GetPosition() + Vector3::UNIT_Z * vertical_offset;
-    m_Position = current_character->getRotation() * param->m_CursorPitch * offset + current_character->GetPosition();
-
-    m_Forward = center_pos - m_Position;
-    m_Up = current_character->getRotation() * param->m_CursorPitch * Vector3::UNIT_Z;
-    m_Left = m_Up.crossProduct(m_Forward);
-
+    Quaternion q_yaw;
+    q_yaw.FromAngleAxis(yaw_delta, Vector3::UNIT_Z);
     current_character->SetRotation(q_yaw * current_character->getRotation());
+
+    Radian current_pitch(0.0f);
+    Vector3 pitch_axis = Vector3::UNIT_X;
+    param->m_CursorPitch.ToAngleAxis(current_pitch, pitch_axis);
+    // ToAngleAxis returns [0, 2pi); fold to signed angle around +X.
+    float signed_pitch = current_pitch.valueRadians();
+    if (pitch_axis.x < 0.0f) { signed_pitch = -signed_pitch; }
+    if (signed_pitch > Math_PI) { signed_pitch -= Math_TWO_PI; }
+    const float min_pitch = Math::DegreesToRadians(param->m_MinPitch);
+    const float max_pitch = Math::DegreesToRadians(param->m_MaxPitch);
+    signed_pitch = Math::Clamp(signed_pitch + pitch_delta.valueRadians(), min_pitch, max_pitch);
+    param->m_CursorPitch = Quaternion::GetQuaternionFromAngleAxis(Radian(signed_pitch), Vector3::UNIT_X);
+
+    // ---- Zoom ---------------------------------------------------------------
+    float zoom = 0.0f;
+    if (EnhancedInputSystem* enhanced = input->GetEnhancedInput())
+    {
+        zoom += enhanced->GetScrollDeltaY();
+        // Two-finger pinch: use the distance change between the two lowest ids.
+        if (enhanced->GetTouchCount() >= 2)
+        {
+            const int id_a = enhanced->GetTouchIdAt(0);
+            const int id_b = enhanced->GetTouchIdAt(1);
+            float ax, ay, bx, by;
+            if (id_a >= 0 && id_b >= 0 &&
+                enhanced->GetTouchPosition(id_a, ax, ay) && enhanced->GetTouchPosition(id_b, bx, by))
+            {
+                const float pinch_distance = std::hypot(bx - ax, by - ay);
+                if (m_PinchDistance > 0.0f)
+                {
+                    // Opening the fingers (distance grows) zooms in.
+                    zoom += (pinch_distance - m_PinchDistance);
+                }
+                m_PinchDistance = pinch_distance;
+            }
+        }
+        else
+        {
+            m_PinchDistance = 0.0f;
+        }
+    }
+    param->m_HorizontalOffset = Math::Clamp(param->m_HorizontalOffset - zoom * param->m_ZoomSpeed,
+                                            param->m_MinDistance, param->m_MaxDistance);
+
+    // ---- Desired orbit placement --------------------------------------------
+    const float vertical_offset = param->m_VerticalOffset;
+    const Quaternion orbit = current_character->getRotation() * param->m_CursorPitch;
+    Vector3 pivot = current_character->GetPosition() + Vector3::UNIT_Z * vertical_offset;
+    Vector3 boom = orbit * Vector3(0.0f, param->m_HorizontalOffset, 0.0f);
+    Vector3 desired_position = pivot + boom;
+
+    // Keep the camera out of walls: sweep a sphere from pivot toward the boom
+    // tip and pull in to just before the nearest hit.
+    float boom_length = boom.length();
+    if (boom_length > 1e-4f && param->m_CollisionRadius > 0.0f)
+    {
+        Vector3 dir = boom / boom_length;
+        RaycastHit hit = Physics::SphereCast(pivot, param->m_CollisionRadius, dir, boom_length, -1);
+        if (hit.valid)
+        {
+            boom_length = std::max(param->m_MinDistance, hit.distance - param->m_CollisionRadius);
+            desired_position = pivot + dir * boom_length;
+        }
+    }
+
+    // ---- Smooth follow ------------------------------------------------------
+    if (m_ThirdPersonInitialized && param->m_FollowSmoothing > 0.0f && delta_time > 0.0f)
+    {
+        const float alpha = 1.0f - std::exp(-param->m_FollowSmoothing * delta_time);
+        m_Position += (desired_position - m_Position) * alpha;
+    }
+    else
+    {
+        m_Position = desired_position;
+    }
+    m_ThirdPersonInitialized = true;
+
+    m_Forward = pivot - m_Position;
+    if (m_Forward.squaredLength() > 1e-8f) { m_Forward.normalise(); }
+    m_Up = orbit * Vector3::UNIT_Z;
+    m_Left = m_Up.crossProduct(m_Forward);
 
     Matrix4x4 desired_mat = Math::MakeLookAtMatrix(m_Position, m_Position + m_Forward, m_Up);
 
-    // Only the hand-off to the renderer is optional; the camera's own state above and the
-    // character rotation below must still update.
     if (RenderSwapContext* swap_context = TryGetSwapContext())
     {
         CameraSwapData camera_swap_data;

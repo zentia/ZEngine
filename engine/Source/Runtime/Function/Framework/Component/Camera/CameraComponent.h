@@ -164,6 +164,10 @@ private:
     ZPROPERTY(Name="settings")
     CameraComponentRes m_CameraRes;
 
+    /// Runtime-only third-person state: smooth-follow seeding and pinch zoom.
+    bool m_ThirdPersonInitialized {false};
+    float m_PinchDistance {0.0f};
+
     /// Instance ID of the default CameraParameter this component created itself, or 0 when
     /// the current parameter came from elsewhere. Held as an ID, not a pointer, on purpose:
     /// it is compared against the live parameter's ID, so a parameter that was replaced

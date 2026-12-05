@@ -41,6 +41,27 @@ public:
     Quaternion m_CursorPitch;
     ZPROPERTY(Name="m_cursor_yaw")
     Quaternion m_CursorYaw;
+
+    // --- Third-person orbit / collision tuning (appended, so legacy .zasset
+    // payloads that lack these fields keep their defaults) -------------------
+    // m_HorizontalOffset is the orbit distance; the two bounds below are for zoom.
+    ZPROPERTY(Name="m_min_distance")
+    float m_MinDistance {1.0f};
+    ZPROPERTY(Name="m_max_distance")
+    float m_MaxDistance {12.0f};
+    /// Pitch clamp in degrees, measured from horizontal.
+    ZPROPERTY(Name="m_min_pitch")
+    float m_MinPitch {-30.0f};
+    ZPROPERTY(Name="m_max_pitch")
+    float m_MaxPitch {45.0f};
+    /// Exponential follow damping. 0 = snap (legacy behaviour).
+    ZPROPERTY(Name="m_follow_smoothing")
+    float m_FollowSmoothing {12.0f};
+    /// Radius of the sphere swept from the pivot toward the camera.
+    ZPROPERTY(Name="m_collision_radius")
+    float m_CollisionRadius {0.25f};
+    ZPROPERTY(Name="m_zoom_speed")
+    float m_ZoomSpeed {0.01f};
 };
 
 ZCLASS()
