@@ -578,6 +578,43 @@ CopyNormalAndDepthImage）在 Android 均为 no-op，首帧路径上不再有
 复验首帧，物理上需要用户点亮解锁手机。连续多轮同一阻塞条件，
 按目标政策标记 blocked，等用户完成那一步后 resume。
 
+## 6.13 第 20 轮：用户反馈「启动闪退」，定位到 Nanite GPU 剔除
+
+用户装 00:28 版后反馈「启动闪退」，并留下 09:18 的新日志
+（`engine_20261205_1.log` 增至 303K）。这是修复后第一次真机启动反馈：
+
+- `RenderSystem: first Tick (parallel=0)` 与
+  `TickSingleThreaded: first frame begin` 出现；同步
+  `zengine-frame-trace.log` 有 `TickSingleThreaded first frame begin`
+  但**没有** `... first frame completed` -> 崩溃在 `TickSingleThreaded`
+  内部；一键判决 `FIRST_FRAME_STALLED`。
+- `ParticlePass: Android - skipping emitter init (particles invisible)`
+  出现 -> 粒子 no-op 生效，§6.7–6.10 的修复没白做。
+- 日志**最后一条**是
+  `nanite: cluster-cull compute pipeline ready -- GPU cluster culling is live`
+  （`NaniteRenderer.cpp:1246`，首帧懒初始化，不是 Setup 阶段），时间
+  09:18:21.668；此后无任何日志、无 shutdown -> native 崩溃。
+
+**推断**：`UpdateNaniteForFrame()` 在 `TickRenderThread` 中调用，
+而单线程路径下 `TickRHIThread`（含 `PrepareBeforePass`）**还没执行**；
+Nanite GPU 剔除在这时做 descriptor-set 分配、buffer 上传、compute
+dispatch/wait，是 `TickRenderThread` 里唯一做 GPU 提交/wait 的模块。
+`DispatchClusterCulling` 虽有 `owns_command_buffer` 兜底
+（`BeginSingleTimeCommands`），但首帧懒初始化 + GPU 同步的组合在真机上
+仍崩。这也修正了 §6.11「非粒子 descriptor 分配全在初始化阶段」的判断。
+
+**修复**（`755c7c87`）：
+- Android 上 `NaniteSettings::g_gpu` 默认 0（`r.Nanite.GPU=0`），
+  跳过 GPU 剔除、保留 CPU 剔除路径；桌面默认不变，CVar 仍可开回。
+- `TickSingleThreaded` 加同步阶段标记
+  `TickRenderThread begin|completed` / `TickRHIThread completed` 到
+  `zengine-frame-trace.log`，下次若仍崩能精确定位哪一半。
+- 判决脚本新增 `CRASH_IN_TICK_RENDER_THREAD` /
+  `CRASH_IN_TICK_RHI_THREAD` 分支，5 个分支自测通过。
+编译、验签通过，APK 09:23（87 MB）。
+
+**当前状态**：09:23 版尚未装复验，首帧仍无真机证据。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
