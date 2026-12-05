@@ -678,6 +678,44 @@ Nanite GPU 剔除首帧崩溃；另有 compositeAlpha 与 SUBOPTIMAL 修复。
 **像素/目视证据**，只能由用户目视确认。在此之前不把「画面已出」
 当作已验证事实，尽管 present 与完整帧链已被日志证实。
 
+## 6.16 第 23 轮：目视确认首帧 + 修复「切后台直接黑屏」
+
+用户反馈 **「启动正常，切后台直接黑屏」**：前半句是对首帧画面的目视确认
+（objective 核心达成），后半句是新暴露的 surface 生命周期 bug。
+`engine_20261205_2.log` 显示 09:28:45.736 `ZPlayer: paused` ->
+09:28:46.536 `native window detached` / `host window handle detached`，
+无任何 `[E]`/`[F]`；`host log` 到 `frame #32400`，说明回前台后主循环
+继续跑帧但画面黑。
+
+**根因**：旧 `VkSurfaceKHR` 绑定的是 TERM_WINDOW 时销毁的 ANativeWindow。
+`CreateWindowSurface()` 只在 `VulkanRHI::Initialize()` 调一次；
+`RecreateSwapchain()` 只重建 swapchain、**不重建 surface**；
+`APP_CMD_INIT_WINDOW` 只调 `ZPlayer_SetNativeWindow` / `ZPlayer_Resize`
+（换 `WindowSystem` 的 host handle 与尺寸），没有任何路径重建 surface。
+于是回前台后 present 到失效 surface -> 黑屏，且不报错。
+
+**修复**（`4d8de3b3`）：
+- `RHI.h` 加非纯虚 `RecreateSurfaceAndSwapchain()`（默认 no-op，
+  DX12/Metal/WebGL2 不受影响）。
+- `VulkanRHI` 实现：`vkDeviceWaitIdle` -> 销毁 depth image/view/memory、
+  swapchain imageviews、swapchain、wrappers、旧 surface ->
+  `CreateWindowSurface()`（读**新** host handle）-> `CreateSwapchain()` /
+  `CreateSwapchainImageViews()` / `CreateFramebufferImageAndView()`，
+  并打 `RecreateSurfaceAndSwapchain: surface + swapchain rebuilt (WxH)`。
+- `ZPlayer_SetNativeWindow()` 在「重新 attach」（`g_native_window` 之前为
+  null 且已 booted）时触发；首次 attach 不触发（boot 已建好）。
+- `APP_CMD_INIT_WINDOW` 改为先 `ZPlayer_Resize` 再
+  `ZPlayer_SetNativeWindow`，让重建用上新尺寸。
+
+验证：Android 构建 84/84、headless ZEditor 127/127 双链零错误；
+APK 09:39 验签通过；`.so` 内含
+`RecreateSurfaceAndSwapchain` 日志串与符号。
+
+**待复验**：装 09:39 版，启动后切后台再切回前台，确认
+`RecreateSurfaceAndSwapchain: surface + swapchain rebuilt` 出现且画面恢复。
+首帧画面已由用户目视确认（「启动正常」）；`screencap` 仍被系统安全窗口
+拦、ADB 断，像素证据依旧没有。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
