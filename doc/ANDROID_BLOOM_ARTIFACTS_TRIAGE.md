@@ -47,12 +47,15 @@
 - `dd92e0ac` 收紧能量上限 + TAA 残留逐通道 clamp 改保色调。
 - `ddf95bb6` 加 `enable_bloom` 配置开关（诊断用）。
 
-## 4. 当前状态与已知干净配置
+## 4. 当前状态与收尾决定
 
-- 项目 `asset/global/rendering.global.json`：`enable_taa=true`、
-  `enable_bloom=true`、`enable_fxaa=false`。
-- **唯一已确认无斑块的配置是 `enable_bloom=false`**（`ddf95bb6` 的诊断版），
-  代价是没有 bloom 辉光。
+- 最终配置 `asset/global/rendering.global.json`：`enable_taa=true`、
+  `enable_bloom=false`、`enable_fxaa=false`。
+- **用户决定关 bloom 收尾**：`enable_bloom=false` 是唯一实测无斑块的配置，
+  代价是没有 bloom 辉光。最终包 17:51（143.7 MB，验签 OK），包内配置
+  已核对为 `enable_taa=true` / `enable_bloom=false` / `enable_fxaa=false`。
+- `enable_bloom` / `enable_taa` 保留为配置项，日后若要恢复辉光，改配置
+  重新打包即可，无需改代码。
 - 未排除的方向：bloom 的 `m_Up`/`m_Down` binding 与尺寸匹配、
   wide gather 的 `texel_size`、TAA resolve 输出与 bloom 输入之间的
   layout/descriptor 衔接。这些需要更细的逐 stage 减法（输出单级 mip 看
