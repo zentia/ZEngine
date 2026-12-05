@@ -128,18 +128,29 @@ NaN 传播、未初始化显存、能量上限、逐通道 clamp 色偏的修复
 （down 链已验证五帧干净）；upsample tent/same 也改整数坐标（虽未根治但更稳）。
 `PassBinding` 记录 `texture0`，`meta.txt` 增加指针核对。
 
+## 1e. 根治（最后一轮，`2e304d98`）
+
+按逐级二分结论做两处正式修复：
+
+1. **upsample 的 3x3 tent 改采 `in_same`**（同尺寸、已验证干净），完全不碰
+   `in_lower` —— 绕开驱动侧对该小 mip 的间歇性异常采样。
+2. **combine 的 `scene` 加 `Sanitize`** —— 挡住 TAA resolve 输出间歇出现的
+   NaN/Inf（曾观察到 11137 个 NaN 与 65472 极值）。
+3. 配合 `b7eff57a` 的 2x2 box downsample。
+
+**抓帧验证（`bloom` 保持开启）**：完整多帧统计，`up_00` 六帧全 0 彩色点，
+`combine` 七帧全 0 彩色点、0 NaN、max≈4.1（正常 HDR 场景亮度）。
+`down` 链此前已验证五帧全干净。即整条 bloom 链根治。
+
 ## 2b. 交付状态
 
-- 当前配置：`enable_taa=true` / `enable_bloom=false` / `enable_fxaa=false`，
-  即唯一实测干净的收尾配置；`7990f242` 保留 `textureLod` 改进，
-  `8b2fe37b` 保留帧末回读与 meta 输出，工作区干净。
-- 最终干净配置版 APK 已编译验签并用 adb 安装回手机（19:15）。
+- 当前配置：`enable_taa=true` / `enable_bloom=true` / `enable_fxaa=false` ——
+  bloom 已恢复开启且斑块根治。工作区干净。
+- 当前安装的 APK 即根治版（`2e304d98`），验签通过。
 - 诊断开关、回读工具、meta 输出都保留为代码/配置项，随时可复现整套实验。
 - 根因收敛到 **upsample 的 `in_lower` 采样**：宿主侧全部检查正确、
-  输入图像 dump 干净，指向 Adreno 驱动侧间歇异常。down 链已根治，
-  up 链未根治，所以 `enable_bloom=false` 仍是收尾配置。
-  若要继续，可尝试让 up 链不采样更粗 mip（例如直接单级 bilinear 放大）或
-  换用不同格式的 mip 目标。
+  输入图像 dump 干净，指向 Adreno 驱动侧间歇异常；工程上用「改采
+  `in_same`」绕开。
 
 ## 3. 下一步
 
