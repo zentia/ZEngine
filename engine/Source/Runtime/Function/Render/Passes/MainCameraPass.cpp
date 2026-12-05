@@ -2432,7 +2432,10 @@ void MainCameraPass::SetupPipelines()
         RHIPipelineDepthStencilStateCreateInfo depth_stencil_create_info {};
         depth_stencil_create_info.sType = RHI_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
         depth_stencil_create_info.depthTestEnable = RHI_TRUE;
-        depth_stencil_create_info.depthWriteEnable = RHI_TRUE;
+        // Skybox tests against geometry depth but must not write it: writing
+        // 0.99999 would reject later transparent/forward geometry near the far
+        // plane.
+        depth_stencil_create_info.depthWriteEnable = RHI_FALSE;
         depth_stencil_create_info.depthCompareOp = RHI_COMPARE_OP_LESS;
         depth_stencil_create_info.depthBoundsTestEnable = RHI_FALSE;
         depth_stencil_create_info.stencilTestEnable = RHI_FALSE;
@@ -2456,7 +2459,11 @@ void MainCameraPass::SetupPipelines()
         pipelineInfo.pDepthStencilState = &depth_stencil_create_info;
         pipelineInfo.layout = m_RenderPipelines[_render_pipeline_type_skybox].layout;
         pipelineInfo.renderPass = m_Framebuffer1.render_pass;  // RP1
-        pipelineInfo.subpass = _main_camera_subpass_deferred_lighting;
+        // Skybox depth-tests against geometry (its vertex shader emits z=0.99999),
+        // so it MUST live in a subpass that has the depth attachment. In the
+        // deferred_lighting subpass there is none, which made the depth test a
+        // no-op and let the skybox overwrite every lit pixel.
+        pipelineInfo.subpass = _main_camera_subpass_forward_lighting;
         pipelineInfo.basePipelineHandle = RHI_NULL_HANDLE;
         pipelineInfo.pDynamicState = &dynamic_state_create_info;
 
@@ -3487,11 +3494,6 @@ void MainCameraPass::DrawRp1()
     m_Rhi->CmdNextSubpassPFN(m_Rhi->GetCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
 
     // Deferred Lighting runs FIRST so it can read GBuffer input attachments.
-    // Sky Pass runs AFTER so it overwrites UNLIT (sky) pixels with the skybox.
-    // NOTE: In this subpass there is no depth attachment, so skybox cannot
-    // depth-test against geometry. For scenes WITH geometry, the skybox will
-    // overwrite lit pixels too — a future fix should move sky to forward_lighting
-    // subpass (which has depth) or use stencil masking.
     m_Rhi->PushEvent(m_Rhi->GetCurrentCommandBuffer(), "Deferred Lighting", color);
     for (ViewportType viewport_type : k_viewports)
     {
@@ -3502,6 +3504,11 @@ void MainCameraPass::DrawRp1()
     }
     m_Rhi->PopEvent(m_Rhi->GetCurrentCommandBuffer());
 
+    m_Rhi->CmdNextSubpassPFN(m_Rhi->GetCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
+
+    // Sky Pass lives in forward_lighting (the subpass WITH the depth attachment).
+    // Its vertex shader emits z=0.99999 and the pipeline depth-tests with LESS,
+    // so it only covers pixels where no geometry wrote a nearer depth value.
     m_Rhi->PushEvent(m_Rhi->GetCurrentCommandBuffer(), "Sky Pass", color);
     for (ViewportType viewport_type : k_viewports)
     {
@@ -3513,8 +3520,6 @@ void MainCameraPass::DrawRp1()
         DrawSkybox(viewport_type);
     }
     m_Rhi->PopEvent(m_Rhi->GetCurrentCommandBuffer());
-
-    m_Rhi->CmdNextSubpassPFN(m_Rhi->GetCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
 
     m_Rhi->PushEvent(m_Rhi->GetCurrentCommandBuffer(), "Forward Lighting", color);
     for (ViewportType viewport_type : k_viewports)
