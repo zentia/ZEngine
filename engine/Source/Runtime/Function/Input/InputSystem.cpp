@@ -96,10 +96,16 @@ void InputSystem::SyncGameCommands()
     {
         auto val = m_EnhancedInput->GetActionValue("Move");
         Vector2 move = val.GetAxis2D();
-        if (move.y > 0) m_GameCommand |= (unsigned int)GameCommand::forward;
-        if (move.y < 0) m_GameCommand |= (unsigned int)GameCommand::backward;
-        if (move.x < 0) m_GameCommand |= (unsigned int)GameCommand::left;
-        if (move.x > 0) m_GameCommand |= (unsigned int)GameCommand::right;
+        // "Move" is an analog Axis2D but GameCommand is an 8-way bit field. A
+        // zero threshold turns any finger jitter on a virtual stick (e.g. a
+        // nearly straight up-push with x=0.1) into a diagonal command, so the
+        // character walks 45 degrees off the intended direction. Ignore the
+        // small axis with a dead zone; a genuine diagonal still crosses it.
+        constexpr float kMoveDeadzone = 0.25f;
+        if (move.y > kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::forward;
+        else if (move.y < -kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::backward;
+        if (move.x < -kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::left;
+        else if (move.x > kMoveDeadzone) m_GameCommand |= (unsigned int)GameCommand::right;
     }
 
     if (m_EnhancedInput->IsActionActive("Jump"))
