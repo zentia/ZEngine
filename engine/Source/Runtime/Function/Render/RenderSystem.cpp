@@ -1390,11 +1390,40 @@ void RenderSystem::TickSingleThreaded(float delta_time)
     };
     trace_stage("TickRenderThread begin\n");
 
+    // Offline frame-time breakdown, written every 60 frames. Android shell can
+    // read the file without a PC or a profiler.
+    static uint64_t s_perf_frames = 0;
+    static double s_perf_sum_total = 0.0, s_perf_sum_render = 0.0, s_perf_sum_rhi = 0.0;
+    auto now_ms = []() {
+        timespec ts {};
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+    };
+    const double t0 = now_ms();
+
     TickRenderThread(delta_time);
     trace_stage("TickRenderThread completed\n");
+    const double t1 = now_ms();
 
     TickRHIThread();
     trace_stage("TickRHIThread completed\n");
+    const double t2 = now_ms();
+
+    s_perf_sum_total += t2 - t0;
+    s_perf_sum_render += t1 - t0;
+    s_perf_sum_rhi += t2 - t1;
+    if (++s_perf_frames >= 60)
+    {
+        if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-logs/zengine-perf.log", "a"); f != nullptr)
+        {
+            std::fprintf(f, "avg_ms total=%.2f render=%.2f rhi=%.2f fps=%.1f\n",
+                         s_perf_sum_total / s_perf_frames, s_perf_sum_render / s_perf_frames,
+                         s_perf_sum_rhi / s_perf_frames, 1000.0 * s_perf_frames / s_perf_sum_total);
+            std::fclose(f);
+        }
+        s_perf_frames = 0;
+        s_perf_sum_total = s_perf_sum_render = s_perf_sum_rhi = 0.0;
+    }
 
     static bool s_logged_first_single_done = false;
     if (!s_logged_first_single_done)

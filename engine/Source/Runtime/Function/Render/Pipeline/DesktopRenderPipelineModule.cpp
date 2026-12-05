@@ -776,8 +776,12 @@ void DesktopRenderPipelineModule::SubmitDrawLists(RHI* rhi,
 
     vulkan_resource->ResetRingBufferOffset(vulkan_rhi->m_CurrentFrameIndex);
 
+    auto perf_now = []() { timespec ts {}; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6; };
+    const double perf_t0 = perf_now();
     vulkan_rhi->WaitForFences();
+    const double perf_t1 = perf_now();
     vulkan_rhi->ResetCommandPool();
+    const double perf_t2 = perf_now();
 
     const bool recreate_swapchain = vulkan_rhi->PrepareBeforePass([this]() { UpdateAfterRecreate(); });
     if (recreate_swapchain)
@@ -793,17 +797,50 @@ void DesktopRenderPipelineModule::SubmitDrawLists(RHI* rhi,
         static_cast<MainCameraPass*>(m_Pipeline.m_MainCameraPass.get())->GetRenderCommandBuffer());
 
     draw_list.ExecuteAll();
+    const double perf_t3 = perf_now();
 
     vulkan_rhi->SubmitRendering([this]() { UpdateAfterRecreate(); });
+    const double perf_t4 = perf_now();
     m_Pipeline.AdvanceParticlesAfterDraw();
+
+    static uint64_t s_perf_n = 0;
+    static double s_w[4] = {0,0,0,0};
+    s_w[0] += perf_t1 - perf_t0; s_w[1] += perf_t2 - perf_t1;
+    s_w[2] += perf_t3 - perf_t2; s_w[3] += perf_t4 - perf_t3;
+    if (++s_perf_n >= 60)
+    {
+        if (FILE* pf = std::fopen("/sdcard/Download/DSH-Go/zengine-logs/zengine-perf-stages.log", "a"); pf != nullptr)
+        {
+            std::fprintf(pf, "wait=%.2f reset=%.2f exec=%.2f submit=%.2f\n",
+                         s_w[0]/s_perf_n, s_w[1]/s_perf_n, s_w[2]/s_perf_n, s_w[3]/s_perf_n);
+            std::fclose(pf);
+        }
+        s_perf_n = 0; s_w[0] = s_w[1] = s_w[2] = s_w[3] = 0.0;
+    }
 
     // Frame-end diagnosis: read back after the frame's commands were submitted,
     // so the dumped mips are the same frame the shaders sampled. Offline capture
     // is triggered by a flag file (see BloomPass::DumpChain).
-    if (auto* bloom = dynamic_cast<BloomPass*>(m_Pipeline.m_BloomPass.get()))
+    // std::filesystem::exists on /sdcard (FUSE) costs ~300 ms per call, so only
+    // poll the trigger every 300 frames instead of every frame.
+    static uint32_t s_dump_poll = 0;
+    if (++s_dump_poll >= 300)
     {
-        bloom->DumpChain("/sdcard/Download/DSH-Go/zengine-dump",
-                         "/sdcard/Download/DSH-Go/zengine-dump.flag");
+        s_dump_poll = 0;
+        if (auto* bloom = dynamic_cast<BloomPass*>(m_Pipeline.m_BloomPass.get()))
+        {
+            bloom->DumpChain("/sdcard/Download/DSH-Go/zengine-dump",
+                             "/sdcard/Download/DSH-Go/zengine-dump.flag");
+        }
+    }
+    const double perf_t5 = perf_now();
+    static uint64_t s_tail_n = 0; static double s_tail = 0.0;
+    s_tail += perf_t5 - perf_t4;
+    if (++s_tail_n >= 60)
+    {
+        if (FILE* pf = std::fopen("/sdcard/Download/DSH-Go/zengine-logs/zengine-perf-tail.log", "a"); pf != nullptr)
+        { std::fprintf(pf, "after_t4=%.2f\n", s_tail / s_tail_n); std::fclose(pf); }
+        s_tail_n = 0; s_tail = 0.0;
     }
     #else
     (void)rhi;
