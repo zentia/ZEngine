@@ -300,6 +300,18 @@ bool VulkanRHI::Initialize()
         m_Scissors[i] = {{0, 0}, {(uint32_t)window_size[0], (uint32_t)window_size[1]}};
     }
 
+#if defined(__ANDROID__) || defined(Z_PLATFORM_OHOS)
+    // Mobile Player has a single full-screen Game viewport. The desktop Editor
+    // calls UpdateViewport() for both windows, but a Player never does: leaving
+    // the Scene viewport at full-screen size makes IsViewportValid(scene) true,
+    // so DrawRp1 draws BOTH viewports onto the same framebuffer with different
+    // per-viewport camera data (mirrored content, doubled IBL highlights and a
+    // seam across the image). Mark the editor-only Scene viewport invalid.
+    m_Viewports[static_cast<int>(ViewportType::scene)] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    m_Scissors[static_cast<int>(ViewportType::scene)] = {{0, 0}, {0, 0}};
+    LOG_INFO(ZVulkan, "Android Player: single Game viewport; Scene viewport disabled");
+#endif
+
 #ifndef NDEBUG
     m_EnableValidationLayers = true;
     m_EnableDebugUtilsLabel = true;
