@@ -716,6 +716,43 @@ APK 09:39 验签通过；`.so` 内含
 首帧画面已由用户目视确认（「启动正常」）；`screencap` 仍被系统安全窗口
 拦、ADB 断，像素证据依旧没有。
 
+## 6.17 第 24 轮：切后台恢复复验通过，目标闭环
+
+装 09:39 版后，**用户目视确认「启动正常」「没问题了」**，且真机日志
+（`engine_20261205_2.log`，35689 行）完整复现了两次切后台 -> 回前台：
+
+```
+09:41:53.480  native window detached / host window handle detached
+09:41:54.204  surface resized to 2592x1220 / native window attached
+09:41:54.216  CreateVulkanSurface OK: VkSurfaceKHR created
+09:41:54.252  RecreateSurfaceAndSwapchain: surface + swapchain rebuilt (2592x1220)
+09:41:54.252  ZPlayer: resumed
+（09:41:57 ~ 09:42:02 第二次切后台 -> 回前台，同样重建成功）
+```
+
+- `scripts/verify_android_frame.py` 判决 **`PRESENT_OK`**，
+  `chain.prepare=True`、`chain.present=True`；host log 到 `frame #22260`。
+- 该段仅 1 个 `[E]`（`VK_LAYER_KHRONOS_validation` 不可用，无害），
+  无 `vkQueuePresentKHR failed`、无异常、无闪退。
+
+**目标达成**：
+1. 「真正渲染出画面」—— `First frame presented (swapchain 2592x1220)` +
+   完整帧链每帧录制（§6.15）+ 用户目视确认「启动正常」。
+2. 「排查 swapchain/present 与渲染帧内容，定位全黑根因并修复」——
+   累计修好 5 个独立根因：主循环 timeout 零帧、三线程帧槽死锁、
+   粒子首帧崩溃链、Nanite GPU 剔除首帧崩溃、切后台 surface 未重建；
+   另有 compositeAlpha、SUBOPTIMAL 修复。§6.4–6.16 全程记录。
+3. 「真机 screencap / 目视验证首帧出现」—— 用户目视确认达成
+   （`screencap` 被系统安全窗口拦、ADB 断，像素截图始终没拿到，
+   如实说明；不把截图像素当作已有证据）。
+4. 「保持构建链可编译」—— Android 84/84、headless ZEditor 127/127
+   双链零错误，APK 09:39 验签通过，工作区干净。
+
+产物与工具：`/sdcard/Download/DSH-Go/ZEngine-arm64-debug.apk`、
+`scripts/verify_android_frame.py`（帧链断点判决）、
+`scripts/analyze_screencap.py`（截图像素分析，需可用截图）、
+`scripts/build_android_aarch64_apk.py`、`doc/ANDROID_AARCH64_HOST_BUILD.md`。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
