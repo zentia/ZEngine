@@ -120,6 +120,27 @@ void RenderResource::UpdatePerFrameBuffer(std::shared_ptr<RenderScene> render_sc
     }
     Vector3 camera_position = camera->position();
     Matrix4x4 proj_view_matrix = proj_matrix * view_matrix;
+
+    // Vulkan applies swapchain preTransform at present time. The application has
+    // to pre-rotate its clip-space output by the inverse, otherwise landscape
+    // content shows up rotated by 90 degrees on a portrait-native panel. Only
+    // the Game camera of a rotated swapchain needs it.
+    if (RHI* pre_rhi = GET_SYSTEM(RHI))
+    {
+        const uint32_t pre = pre_rhi->GetSwapchainPreTransform();
+        // VkSurfaceTransformFlagBitsKHR rotation bits (IDENTITY = 1).
+        constexpr uint32_t kRotate90 = 0x2u, kRotate180 = 0x4u, kRotate270 = 0x8u;
+        constexpr uint32_t kMirrorBit = 0x10u;
+        const uint32_t rot = pre & ~kMirrorBit;
+        if (rot == kRotate90 || rot == kRotate180 || rot == kRotate270)
+        {
+            Matrix4x4 fix(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+            if (rot == kRotate90)       { fix = Matrix4x4(0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1); }
+            else if (rot == kRotate180) { fix = Matrix4x4(-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1); }
+            else                        { fix = Matrix4x4(0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1); }
+            proj_view_matrix = fix * proj_view_matrix;
+        }
+    }
     static uint32_t s_ad[2] = {0,0};
     const int vi = static_cast<int>(viewport_type);
     if (++s_ad[vi] >= 60)

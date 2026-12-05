@@ -4848,6 +4848,12 @@ void VulkanRHI::CreateSwapchain()
     }
 
     createInfo.preTransform = swapchain_support_details.capabilities.currentTransform;
+    m_SwapchainPreTransform = static_cast<uint32_t>(swapchain_support_details.capabilities.currentTransform);
+    LOG_INFO(ZVulkan, "swapchain preTransform={} currentExtent={}x{} chosenExtent={}x{}",
+             static_cast<int>(swapchain_support_details.capabilities.currentTransform),
+             swapchain_support_details.capabilities.currentExtent.width,
+             swapchain_support_details.capabilities.currentExtent.height,
+             createInfo.imageExtent.width, createInfo.imageExtent.height);
 
     // Android drivers frequently omit VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR from
     // supportedCompositeAlpha.  Hard-coding it makes vkCreateSwapchainKHR fail

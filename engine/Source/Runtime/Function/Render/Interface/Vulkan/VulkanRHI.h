@@ -306,6 +306,7 @@ public:
     RHIQueue* GetGraphicsQueue() const override;
     RHIQueue* GetComputeQueue() const override;
     RHISwapChainDesc GetSwapchainInfo() override;
+    uint32_t GetSwapchainPreTransform() const override { return m_SwapchainPreTransform; }
     RHIDepthImageDesc GetDepthImageInfo() const override;
     uint8_t GetMaxFramesInFlight() const override;
     uint8_t GetCurrentFrameIndex() const override;
@@ -404,6 +405,7 @@ public:
     RHIFormat m_SwapchainImageFormat {RHI_FORMAT_UNDEFINED};
     std::vector<RHIImageView*> m_SwapchainImageviews;
     RHIExtent2D m_SwapchainExtent;
+    uint32_t m_SwapchainPreTransform {1};
 
     // Multi-viewport support
     RHIRect2D m_Scissors[2];

@@ -624,6 +624,10 @@ public:
     virtual RHIQueue* GetGraphicsQueue() const = 0;
     virtual RHIQueue* GetComputeQueue() const = 0;
     virtual RHISwapChainDesc GetSwapchainInfo() = 0;
+    /// VkSurfaceTransformFlagBitsKHR the swapchain was created with. Vulkan
+    /// applies preTransform at present time, so the projection must be rotated
+    /// to match; other backends return IDENTITY (1).
+    virtual uint32_t GetSwapchainPreTransform() const { return 1; }
     // Render pass / framebuffer used to draw straight into the swapchain (the
     // Metal path drives the frame this way; Vulkan/DX12 keep their own objects).
     // Default nullptr: the backend has no such object.
