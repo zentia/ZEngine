@@ -3,6 +3,7 @@
 #include "Runtime/BaseClasses/GameObject.h"
 #include "Runtime/Core/Base/Macro.h"
 #include "Runtime/Function/Animation/AnimationSystem.h"
+#include "Runtime/Function/Framework/Component/Motor/MotorComponent.h"
 #include "Runtime/Resource/Asset/AssetManager.h"
 
 #include <algorithm>
@@ -138,6 +139,17 @@ void AnimationComponent::Tick(float delta_time)
 
     // Advance every clip's phase and wrap it into [0, 1). The mixer samples with
     // WrapMode::Loop, so a phase outside that range would be meaningless.
+    // Locomotion clips should follow the character's actual speed: a standing
+    // character holds the pose, a moving one cycles the walk at a matching rate.
+    float playback_scale = 1.0f;
+    if (m_ParentObject != nullptr)
+    {
+        if (const MotorComponent* motor = m_ParentObject->tryGetComponentConst(MotorComponent))
+        {
+            playback_scale = Math::Clamp(motor->getSpeedRatio(), 0.0f, 1.0f);
+        }
+    }
+
     const size_t clip_count = std::min(blend_state.blend_clip_file_length.size(), blend_state.blend_ratio.size());
     for (size_t clip_index = 0; clip_index < clip_count; ++clip_index)
     {
@@ -147,7 +159,7 @@ void AnimationComponent::Tick(float delta_time)
             continue;  // Zero/negative length: hold the current phase.
         }
 
-        float ratio = blend_state.blend_ratio[clip_index] + (delta_time / length);
+        float ratio = blend_state.blend_ratio[clip_index] + (delta_time / length) * playback_scale;
         ratio -= std::floor(ratio);
         blend_state.blend_ratio[clip_index] = ratio;
     }

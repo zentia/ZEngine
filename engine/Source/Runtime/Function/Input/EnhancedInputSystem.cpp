@@ -220,11 +220,34 @@ void EnhancedInputSystem::OnTouch(int pointer_id, int action, float x, float y)
                 point.delta_time_s      = 0.0f;   // 刚按下：没有"上一次"
                 point.tap_count         = ResolveTapCount(pointer_id, x, y, now_s);
                 m_Touches.emplace(pointer_id, point);
-                // 第一根按下的手指成为 primary：之后它的移动被翻译成光标移动
-                // 与左键拖拽，UI 与相机就都走通了。
-                if (m_PrimaryTouchId < 0)
+
+                // Split the touch surface into a movement stick (left half) and a
+                // look/UI area (right half). Mobile players need both at once, and
+                // the primary-cursor path alone cannot express a virtual stick.
+                int screen_width = 0;
+                if (auto* ws = GET_SYSTEM(WindowSystem); ws != nullptr)
                 {
-                    m_PrimaryTouchId = pointer_id;
+                    screen_width = ws->GetWindowSize()[0];
+                }
+                const bool left_half = (screen_width > 0) ? (x < screen_width * 0.5f) : true;
+
+                if (left_half && !m_TouchStickEnabled && m_TouchStickPointerId < 0)
+                {
+                    m_TouchStickPointerId = pointer_id;
+                    m_TouchStickEnabled   = true;
+                }
+                else
+                {
+                    if (m_TouchLookPointerId < 0)
+                    {
+                        m_TouchLookPointerId = pointer_id;
+                    }
+                    // 第一根右侧手指成为 primary：之后它的移动被翻译成光标移动
+                    // 与左键拖拽，UI 与相机就都走通了。
+                    if (m_PrimaryTouchId < 0)
+                    {
+                        m_PrimaryTouchId = pointer_id;
+                    }
                 }
             }
             break;
@@ -273,11 +296,30 @@ void EnhancedInputSystem::OnTouch(int pointer_id, int action, float x, float y)
 
                 m_Touches.erase(it);
             }
+            if (m_TouchStickPointerId == pointer_id)
+            {
+                m_TouchStickPointerId = -1;
+                m_TouchStickEnabled   = false;
+                m_AccumulatedValues.erase("Move");
+            }
+            if (m_TouchLookPointerId == pointer_id)
+            {
+                m_TouchLookPointerId = -1;
+            }
             if (m_PrimaryTouchId == pointer_id)
             {
-                // primary 抬起后把身份交给还按着的第一根手指，否则后续拖动
-                // （比如另一只手还在转相机）会被完全忽略。
-                m_PrimaryTouchId = m_Touches.empty() ? -1 : m_Touches.begin()->first;
+                // primary 抬起后把身份交给还按着的下一根非摇杆手指，否则
+                // 后续拖动会被忽略；摇杆手指不能接管光标。
+                int next_primary = -1;
+                for (const auto& entry : m_Touches)
+                {
+                    if (entry.first != m_TouchStickPointerId)
+                    {
+                        next_primary = entry.first;
+                        break;
+                    }
+                }
+                m_PrimaryTouchId = next_primary;
             }
             break;
 
