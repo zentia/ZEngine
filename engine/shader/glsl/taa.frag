@@ -68,6 +68,13 @@ vec3 YcocgToRgb(vec3 c)
     return vec3(r, g, b);
 }
 
+vec3 TonePreservingCap(vec3 c, float cap)
+{
+    c = max(c, vec3(0.0));
+    float peak = max(c.r, max(c.g, c.b));
+    return c * (cap / max(peak, cap));
+}
+
 void main()
 {
     vec2 texel = ubo.resolution.zw;
@@ -75,13 +82,13 @@ void main()
     // HDR values (or NaN/Inf from a bad reprojection). Clamping the current
     // sample stops it polluting the 3x3 neighbourhood statistics below and the
     // history we write for next frame.
-    const float kFireflyMax = 64.0;
+    const float kFireflyMax = 4.0;
     vec3 current = texture(in_color, in_uv).rgb;
     // clamp() alone does not remove NaN/Inf reliably on all GLSL ES drivers.
     // A non-finite current sample would poison the neighbourhood statistics,
     // the variance clip and the history written for the next frame.
     bvec3 finite_current = lessThan(abs(current), vec3(1e30));
-    current = mix(vec3(0.0), clamp(current, vec3(0.0), vec3(kFireflyMax)), finite_current);
+    current = mix(vec3(0.0), TonePreservingCap(current, kFireflyMax), finite_current);
 
     // ---- 1. 3x3 neighbourhood of the current frame, in YCoCg ------------------------
     // YCoCg because clipping an AABB in RGB lets a bright red history survive inside a
@@ -97,7 +104,7 @@ void main()
         {
             vec3 raw_s = texture(in_color, in_uv + vec2(float(x), float(y)) * texel).rgb;
             bvec3 finite_s = lessThan(abs(raw_s), vec3(1e30));
-            vec3 s = mix(vec3(0.0), clamp(raw_s, vec3(0.0), vec3(kFireflyMax)), finite_s);
+            vec3 s = mix(vec3(0.0), TonePreservingCap(raw_s, kFireflyMax), finite_s);
             s = RgbToYcocg(s);
             nmin = min(nmin, s);
             nmax = max(nmax, s);
@@ -133,7 +140,7 @@ void main()
 
     vec3 raw_history = texture(in_history, prev_uv).rgb;
     bvec3 finite_history = lessThan(abs(raw_history), vec3(1e30));
-    vec3 history = mix(vec3(0.0), clamp(raw_history, vec3(0.0), vec3(kFireflyMax)), finite_history);
+    vec3 history = mix(vec3(0.0), TonePreservingCap(raw_history, kFireflyMax), finite_history);
     vec3 history_ycocg = RgbToYcocg(history);
 
     // ---- 4. Variance clipping (Karis, "High Quality Temporal Supersampling") --------

@@ -62,7 +62,7 @@ void main()
         highp vec3 dndx = dFdx(N);
         highp vec3 dndy = dFdy(N);
         highp float normal_variance = max(dot(dndx, dndx), dot(dndy, dndy));
-        roughness = clamp(sqrt(roughness * roughness + 0.25 * normal_variance), roughness, 1.0);
+        roughness = clamp(sqrt(roughness * roughness + 1.0 * normal_variance), roughness, 1.0);
     }
 
     highp vec3 in_world_position;

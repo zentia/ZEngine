@@ -72,7 +72,7 @@ void main()
     // tap (or NaN/Inf) can still push the prefilter output far past the bloom
     // ceiling and turn into a saturated coloured blob after the mip chain.
     bvec3 finite = lessThan(abs(color), vec3(1e30));
-    color = mix(vec3(0.0), TonePreservingCap(color, 16.0), finite);
+    color = mix(vec3(0.0), TonePreservingCap(color, 2.0), finite);
 
     // Soft knee curve (same shape Unity uses): a hard cutoff leaves a visible seam where
     // brightness crosses the threshold, the knee ramps the contribution in smoothly

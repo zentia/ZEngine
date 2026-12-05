@@ -54,7 +54,7 @@ struct BloomSettings
     float scatter {0.6f};
     /// Hard ceiling on the accumulated bloom, so one pathological HDR pixel cannot blow
     /// the whole frame out permanently.
-    float clamp_max {16.0f};
+    float clamp_max {2.0f};
     /// Number of half-res steps. 6 is Unity's default; each extra step widens the glow
     /// and costs ~2 more full-screen draws.
     uint32_t mip_count {6};
