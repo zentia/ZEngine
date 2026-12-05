@@ -193,7 +193,9 @@ Matrix4x4 RenderCamera::GetProjectionMatrixForAspect(float aspect) const
     {
         const float fovy_for_aspect =
             Radian(Math::atan(Math::tan(Radian(Degree(m_Fovx) * 0.5f)) / aspect) * 2.0f).valueDegrees();
-        return fix_mat * Math::MakePerspectiveMatrix(Radian(Degree(fovy_for_aspect)), aspect, m_Znear, m_Zfar);
+        Matrix4x4 proj_mat = fix_mat * Math::MakePerspectiveMatrix(Radian(Degree(fovy_for_aspect)), aspect, m_Znear, m_Zfar);
+        ApplyTaaJitter(proj_mat);
+        return proj_mat;
     }
 
     const float half_h = m_OrthoHalfHeight;

@@ -514,6 +514,11 @@ void DesktopRenderPipelineModule::Setup(const RenderPipelineInitInfo& init_info)
     fxaa_init_info.input_attachment =
         _main_camera_pass->GetFramebufferImageViews()[_main_camera_pass_post_process_buffer_odd];
     m_Pipeline.m_FxaaPass->Initialize(&fxaa_init_info);
+
+    // Everything is wired now, so EnableTaa can safely RewireHdrChain() and
+    // point bloom / tone mapping at the resolved history output.
+    main_camera_pass->EnableTaa(init_info.enable_taa);
+    LOG_INFO(ZRender, "RenderPipeline: TAA {}", init_info.enable_taa ? "enabled" : "disabled");
     #endif  // Z_HAS_VULKAN
 #endif      // __APPLE__
 }

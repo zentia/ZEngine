@@ -50,6 +50,8 @@ public:
     ZPROPERTY()
     bool m_EnableFxaa {false};
     ZPROPERTY()
+    bool m_EnableTaa {false};
+    ZPROPERTY()
     SkyBoxIrradianceMap m_SkyboxIrradianceMap;
     ZPROPERTY()
     SkyBoxSpecularMap m_SkyboxSpecularMap;

@@ -1151,6 +1151,7 @@ bool RenderSystem::Initialize()
                            global_rendering_res->m_CameraConfig.m_Aspect.y);
     game_camera->setTargetTexture("game");  // Render to game viewport RenderTexture
     game_camera->m_CurrentCameraType = RenderCameraType::Game;
+    game_camera->SetTaaEnabled(global_rendering_res->m_EnableTaa);
     m_Cameras.push_back(game_camera);
 
     // Scene view camera
@@ -1176,6 +1177,7 @@ bool RenderSystem::Initialize()
     // initialize render pipeline
     RenderPipelineInitInfo pipeline_init_info;
     pipeline_init_info.enable_fxaa = global_rendering_res->m_EnableFxaa;
+    pipeline_init_info.enable_taa  = global_rendering_res->m_EnableTaa;
     pipeline_init_info.render_resource = m_RenderResource;
 
     m_RenderPipeline = std::make_shared<RenderPipeline>();

@@ -26,6 +26,7 @@ struct RenderSwapData;
 struct RenderPipelineInitInfo
 {
     bool enable_fxaa {false};
+    bool enable_taa {false};
     std::shared_ptr<RenderResourceBase> render_resource;
     std::string ui_pass_name;
 };
