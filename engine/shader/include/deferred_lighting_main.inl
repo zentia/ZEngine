@@ -53,6 +53,18 @@ void main()
     highp float dielectric_specular = 0.08 * gbuffer.specular;
     highp float roughness           = gbuffer.roughness;
 
+    // Specular antialiasing (Toksvig/LEAN-style normal-variance filtering).
+    // High-frequency normal maps make a low-roughness surface produce isolated
+    // sub-pixel specular fireflies when the camera moves. Widen the roughness by
+    // the screen-space variance of the shading normal so the highlight spreads
+    // over a pixel instead of exploding to an extreme HDR value.
+    {
+        highp vec3 dndx = dFdx(N);
+        highp vec3 dndy = dFdy(N);
+        highp float normal_variance = max(dot(dndx, dndx), dot(dndy, dndy));
+        roughness = clamp(sqrt(roughness * roughness + 0.25 * normal_variance), roughness, 1.0);
+    }
+
     highp vec3 in_world_position;
     {
         highp float scene_depth              = subpassLoad(in_scene_depth).r;

@@ -71,7 +71,13 @@ vec3 YcocgToRgb(vec3 c)
 void main()
 {
     vec2 texel = ubo.resolution.zw;
+    // Firefly guard: a single sub-pixel specular highlight can reach enormous
+    // HDR values (or NaN/Inf from a bad reprojection). Clamping the current
+    // sample stops it polluting the 3x3 neighbourhood statistics below and the
+    // history we write for next frame.
+    const float kFireflyMax = 64.0;
     vec3 current = texture(in_color, in_uv).rgb;
+    current = clamp(current, vec3(0.0), vec3(kFireflyMax));
 
     // ---- 1. 3x3 neighbourhood of the current frame, in YCoCg ------------------------
     // YCoCg because clipping an AABB in RGB lets a bright red history survive inside a
@@ -85,7 +91,9 @@ void main()
     {
         for (int x = -1; x <= 1; ++x)
         {
-            vec3 s = RgbToYcocg(texture(in_color, in_uv + vec2(float(x), float(y)) * texel).rgb);
+            vec3 s = clamp(texture(in_color, in_uv + vec2(float(x), float(y)) * texel).rgb,
+                           vec3(0.0), vec3(kFireflyMax));
+            s = RgbToYcocg(s);
             nmin = min(nmin, s);
             nmax = max(nmax, s);
             m1 += s;
@@ -118,7 +126,7 @@ void main()
     bool behind = prev_w <= 0.0;
     bool reset = (ubo.params.y > 0.5) || offscreen || behind;
 
-    vec3 history = texture(in_history, prev_uv).rgb;
+    vec3 history = clamp(texture(in_history, prev_uv).rgb, vec3(0.0), vec3(kFireflyMax));
     vec3 history_ycocg = RgbToYcocg(history);
 
     // ---- 4. Variance clipping (Karis, "High Quality Temporal Supersampling") --------

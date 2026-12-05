@@ -58,6 +58,10 @@ void main()
 
     vec3 color = (a + b + c + d) * 0.25;
     color = KarisAverage(color);
+    // Firefly guard: KarisAverage alone only weights by luma; an extreme HDR
+    // tap can still push the prefilter output far past the bloom ceiling and
+    // turn into a saturated coloured blob after the mip chain.
+    color = min(color, vec3(16.0));
 
     // Soft knee curve (same shape Unity uses): a hard cutoff leaves a visible seam where
     // brightness crosses the threshold, the knee ramps the contribution in smoothly
