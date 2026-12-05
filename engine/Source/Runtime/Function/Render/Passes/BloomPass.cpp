@@ -73,9 +73,11 @@ void BloomPass::SetupRenderPass()
     color_attachment.flags = 0;
     color_attachment.format = m_HdrFormat;
     color_attachment.samples = RHI_SAMPLE_COUNT_1_BIT;
-    // Every mip is fully overwritten, so there is nothing worth loading and nothing to
-    // clear -- DONT_CARE / UNDEFINED is both correct and the cheapest option.
-    color_attachment.loadOp = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
+    // Every mip is fully overwritten by a fullscreen triangle, but these are
+    // freshly allocated device-local images. DONT_CARE leaves undefined contents
+    // at any pixel the draw does not exactly cover, and the upsample chain then
+    // spreads those values into saturated coloured blobs. Clear instead.
+    color_attachment.loadOp = RHI_ATTACHMENT_LOAD_OP_CLEAR;
     color_attachment.storeOp = RHI_ATTACHMENT_STORE_OP_STORE;
     color_attachment.stencilLoadOp = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
     color_attachment.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -706,15 +708,16 @@ void BloomPass::DrawStage(int pipeline_index, const PassBinding& binding, const 
         return;
     }
 
-    // loadOp is DONT_CARE, so no clear value is required (or allowed) here.
     RHIRenderPassBeginInfo begin_info {};
     begin_info.sType = RHI_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     begin_info.renderPass = m_Framebuffer.render_pass;
     begin_info.framebuffer = target.framebuffer;
     begin_info.renderArea.offset = {0, 0};
     begin_info.renderArea.extent = {target.width, target.height};
-    begin_info.clearValueCount = 0;
-    begin_info.pClearValues = nullptr;
+    RHIClearValue clear_value {};
+    clear_value.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    begin_info.clearValueCount = 1;
+    begin_info.pClearValues = &clear_value;
 
     m_Rhi->CmdBeginRenderPassPFN(command_buffer, &begin_info, RHI_SUBPASS_CONTENTS_INLINE);
 
