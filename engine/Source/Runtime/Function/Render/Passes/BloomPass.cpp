@@ -768,6 +768,40 @@ void BloomPass::DumpChain(const char* dump_dir, const char* trigger_file)
         m_Rhi->FreeMemory(memory);
         m_Rhi->DestroyBuffer(buffer);
     }
+    // Write a machine-readable summary: target sizes plus each binding's UBO
+    // texel_size, so a wrong descriptor binding / src size shows up directly.
+    if (FILE* meta = std::fopen((std::string(dump_dir) + "/meta.txt").c_str(), "w"); meta != nullptr)
+    {
+        std::fprintf(meta, "scene %ux%u hdr_format=%d mip_count=%zu\n", m_Width, m_Height,
+                     static_cast<int>(m_HdrFormat), m_Down.size());
+        auto print_binding = [&](const char* kind, size_t idx, const PassBinding& b)
+        {
+            BloomUniformBuffer ub {};
+            void* p = nullptr;
+            if (b.ubo_memory != nullptr &&
+                m_Rhi->MapMemory(b.ubo_memory, 0, sizeof(ub), 0, &p) && p != nullptr)
+            {
+                std::memcpy(&ub, p, sizeof(ub));
+                m_Rhi->UnmapMemory(b.ubo_memory);
+                std::fprintf(meta, "%s_%zu texel=%.9f,%.9f,%.9f,%.9f src=%.0fx%.0f dst=%.0fx%.0f\n",
+                             kind, idx, ub.texel_size[0], ub.texel_size[1], ub.texel_size[2], ub.texel_size[3],
+                             1.0 / ub.texel_size[0], 1.0 / ub.texel_size[1],
+                             1.0 / ub.texel_size[2], 1.0 / ub.texel_size[3]);
+            }
+            else
+            {
+                std::fprintf(meta, "%s_%zu MAP_FAILED\n", kind, idx);
+            }
+        };
+        print_binding("prefilter", 0, m_PrefilterBinding);
+        for (size_t i = 0; i < m_DownBindings.size(); ++i) print_binding("down", i, m_DownBindings[i]);
+        for (size_t i = 0; i < m_UpBindings.size(); ++i) print_binding("up", i, m_UpBindings[i]);
+        print_binding("combine", 0, m_CombineBinding);
+        for (size_t i = 0; i < m_Down.size(); ++i)
+            std::fprintf(meta, "target down_%zu %ux%u\n", i, m_Down[i].width, m_Down[i].height);
+        std::fclose(meta);
+    }
+
     // One-shot: remove the trigger so we capture exactly one frame.
     std::filesystem::remove(trigger_file, fec);
 }
@@ -929,6 +963,4 @@ void BloomPass::Draw()
 
     m_Rhi->PopEvent(command_buffer);
 
-    DumpChain("/sdcard/Download/DSH-Go/zengine-dump",
-              "/sdcard/Download/DSH-Go/zengine-dump.flag");
 }

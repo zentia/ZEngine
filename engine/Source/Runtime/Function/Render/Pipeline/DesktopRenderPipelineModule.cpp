@@ -18,6 +18,7 @@
 #if defined(Z_HAS_VULKAN)
     #include "Runtime/Function/Render/Interface/Vulkan/VulkanRHI.h"
     #include "Runtime/Function/Render/Passes/BindlessTonemapPass.h"
+    #include "Runtime/Function/Render/Passes/BloomPass.h"
     #include "Runtime/Function/Render/Passes/ColorGradingPass.h"
     #include "Runtime/Function/Render/Passes/CombineUIPass.h"
     #include "Runtime/Function/Render/Passes/DirectionalLightPass.h"
@@ -795,6 +796,15 @@ void DesktopRenderPipelineModule::SubmitDrawLists(RHI* rhi,
 
     vulkan_rhi->SubmitRendering([this]() { UpdateAfterRecreate(); });
     m_Pipeline.AdvanceParticlesAfterDraw();
+
+    // Frame-end diagnosis: read back after the frame's commands were submitted,
+    // so the dumped mips are the same frame the shaders sampled. Offline capture
+    // is triggered by a flag file (see BloomPass::DumpChain).
+    if (auto* bloom = dynamic_cast<BloomPass*>(m_Pipeline.m_BloomPass.get()))
+    {
+        bloom->DumpChain("/sdcard/Download/DSH-Go/zengine-dump",
+                         "/sdcard/Download/DSH-Go/zengine-dump.flag");
+    }
     #else
     (void)rhi;
     (void)render_resource;
