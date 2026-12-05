@@ -49,6 +49,26 @@ NaN 传播、未初始化显存、能量上限、逐通道 clamp 色偏的修复
 **结论 4**：连续抓两帧对比，`down_03` 彩色点分别为 78 个和 13 个，
 **坐标零重合**，说明是动态随机图案，不是静态贴图。
 
+## 1b. 后续 shader 减法（同一次 adb 会话内）
+
+用 adb 直接 `pm install` + `touch flag` + `am start` 连续做了几版，
+每版抓多帧统计 `down_03` 的彩色点数（原版两帧为 78 / 13）：
+
+| 版本 | 多帧彩色点数 | 结论 |
+|---|---|---|
+| 原 13-tap `texture()` | 78, 13 | 基线 |
+| downsample 退化为单采样 | 0 | 确定问题在 13-tap |
+| 13-tap 输出最亮 tap + 编码 index | 4 点，index 集中在上排 0-3，值恰为 cap=2.0 | 某个偏移 tap 采到异常值 |
+| 全 shader 改 `textureLod(...,0.0)` | 0, 0, 43 | 波动大，未根治 |
+| 13-tap 改 `texelFetch` + clamp 整数坐标 | 6, 12, 0, 12 | 仍未根治 |
+| 反复切前台触发 6 次 surface 重建后 | 0 | 排除 `RebuildBindings` 不释放 descriptor set 的累积嫌疑 |
+
+彩色点坐标在多次抓帧中有少量重复（如 `(80,59)`、`(30,33)`），
+数值高度集中在 `0.688`、`1.062`、`1.562`（均为 1/16 的整数倍），
+且 R=G 精确相等、B=0 —— 更像某个固定图案被间歇性采样到，而不是
+连续滤波或 NaN。`textureLod` 作为正式改进保留（`7990f242`）：全屏三角形
+的隐式导数在部分移动驱动上不可靠，后处理用显式 LOD 0 更稳。
+
 ## 2. 已排除 / 待验证
 
 - 已排除：NaN/Inf、未初始化显存、能量上限、色相 clamp、粒子、
@@ -56,14 +76,24 @@ NaN 传播、未初始化显存、能量上限、逐通道 clamp 色偏的修复
 - sampler 为 CLAMP_TO_EDGE，正确。
 - 绑定表逐项核对无误：`m_DownBindings[i]` 的 src/dst 尺寸与
   `m_Down[i-1]/m_Down[i]` 一一对应。
-- **待验证的关键假设**：值出现在 `down_02 -> down_03` 这一次
-  `DrawStage(kPipelineDownsample, m_DownBindings[2], m_Down[3])`。
-  已编译好「downsample 退化为单采样」的诊断版 APK（未提交、未安装），
-  用于区分是 13-tap 的 Fetch 采样越界/读错图，还是该 framebuffer/binding
-  本身指向错误图像。
+- **剩余嫌疑**：某个 13-tap 的偏移 tap 间歇性读到固定图案。已确认不是采样器
+  导数/LOD（`textureLod`/`texelFetch` 均未根治），不是 descriptor set 累积，
+  不是 NaN/极值/未初始化显存。下一步应核对 `m_DownBindings[2]` 的
+  `image0` 是否与 `m_Down[2].view` 一致、`UpdateDescriptorSets` 是否被别处
+  覆盖，以及彩色点数值 `0.688/1.062/1.562` 是否对应某张 ASTC 贴图的
+  特定块。
 - 另一处需核实：`DumpChain` 在 `Draw()` 末尾用 `BeginSingleTimeCommands`
-  独立提交，回读发生在主 command buffer 的前后顺序需要确认，
-  避免把「读取时机」误判成「写入错误」。
+  独立提交（内部 `vkQueueWaitIdle`），回读与主 command buffer 的先后顺序
+  需要确认，避免把「读取时机」误判成「写入错误」。
+
+## 2b. 交付状态
+
+- 当前配置：`enable_taa=true` / `enable_bloom=false` / `enable_fxaa=false`，
+  即唯一实测干净的收尾配置；`7990f242` 保留 `textureLod` 改进，工作区干净。
+- 最终干净配置版 APK 已编译验签，但本轮手机操作被停止，尚未安装；
+  手机当前装的是诊断版（`texelFetch` + `enable_bloom=true`），
+  需要下一轮装回干净版。
+- 诊断开关与回读工具都保留为代码/配置项，随时可复现整套实验。
 
 ## 3. 下一步
 
