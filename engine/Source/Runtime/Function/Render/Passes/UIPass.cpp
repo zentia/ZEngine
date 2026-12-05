@@ -351,8 +351,20 @@ void UIPass::UploadBatch(const UIRenderBatch& batch, float display_width, float 
     const float scale_y = 2.0f / display_height;
     for (size_t i = 0; i < src_vertices.size(); ++i)
     {
-        m_CpuVertices[i].pos[0] = src_vertices[i].pos[0] * scale_x - 1.0f;
-        m_CpuVertices[i].pos[1] = 1.0f - src_vertices[i].pos[1] * scale_y;
+        float ndc_x = src_vertices[i].pos[0] * scale_x - 1.0f;
+        float ndc_y = 1.0f - src_vertices[i].pos[1] * scale_y;
+        // Vulkan applies swapchain preTransform at present time; pre-rotate UI
+        // NDC by the inverse so touch coordinates land under the actual finger.
+        // Matches the clip-space rotation applied to the 3D projection.
+        if (m_Rhi != nullptr)
+        {
+            const uint32_t pre = m_Rhi->GetSwapchainPreTransform() & ~0x10u;
+            if (pre == 0x2u)       { const float t = ndc_x; ndc_x = -ndc_y; ndc_y = t; }
+            else if (pre == 0x4u) { ndc_x = -ndc_x; ndc_y = -ndc_y; }
+            else if (pre == 0x8u) { const float t = ndc_x; ndc_x = ndc_y; ndc_y = -t; }
+        }
+        m_CpuVertices[i].pos[0] = ndc_x;
+        m_CpuVertices[i].pos[1] = ndc_y;
         m_CpuVertices[i].color[0] = src_vertices[i].color[0];
         m_CpuVertices[i].color[1] = src_vertices[i].color[1];
         m_CpuVertices[i].color[2] = src_vertices[i].color[2];

@@ -44,6 +44,7 @@ public:
 private:
     void InitializeUIRenderer();
     void RenderSlateRoot();
+    void DrawTouchStickOverlay();
 
     UIRenderer* m_UiRenderer {nullptr};
     ZSlate::ZEngineSlateRenderer* m_SlateRenderer {nullptr};

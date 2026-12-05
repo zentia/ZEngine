@@ -1,12 +1,16 @@
 #include "Runtime/UI/UISystem.h"
 
 #include "Runtime/Core/Math/Vector2.h"
+
+#include <cmath>
 #include "Runtime/Function/Render/RenderSystem.h"
 #include "Runtime/Function/Render/WindowSystem.h"
 #include "ZSlate/Application/SlateApplication.h"
 #include "ZSlate/Backend/SlateUIRendererBackend.h"
 #include "ZSlate/Backend/ZEngineSlateRenderer.h"
 #include "Runtime/UI/Render/UIRenderer.h"
+#include "Runtime/Function/Input/EnhancedInputSystem.h"
+#include "Runtime/Function/Input/InputSystem.h"
 #include "Runtime/Function/Input/KeyCodes.h"
 
 namespace
@@ -93,6 +97,76 @@ void UISystem::PreRender()
         return;
 
     RenderSlateRoot();
+    DrawTouchStickOverlay();
+}
+
+void UISystem::DrawTouchStickOverlay()
+{
+    if (m_UiRenderer == nullptr)
+    {
+        return;
+    }
+    InputSystem* input = GET_SYSTEM(InputSystem);
+    if (input == nullptr || input->GetEnhancedInput() == nullptr)
+    {
+        return;
+    }
+    const EnhancedInputSystem& enhanced = *input->GetEnhancedInput();
+    const Vector2 display = m_UiRenderer->getDisplaySize();
+    if (display.x <= 0.0f || display.y <= 0.0f)
+    {
+        return;
+    }
+
+    float cx, cy, tx, ty, radius;
+    const bool active = enhanced.GetTouchStickState(cx, cy, tx, ty, radius);
+    if (!active)
+    {
+        // Idle hint on the left half so the player knows where to put a thumb.
+        cx = display.x * 0.22f;
+        cy = display.y * 0.62f;
+        tx = cx;
+        ty = cy;
+        radius = enhanced.GetTouchStickRadius();
+    }
+
+    // Ring as a filled convex polygon plus an inner hole via another polygon
+    // is not supported by the batch, so draw a translucent disc and a knob.
+    const int segments = 32;
+    Vector2 ring[32];
+    for (int i = 0; i < segments; ++i)
+    {
+        const float a = 2.0f * 3.14159265f * i / segments;
+        ring[i] = Vector2(cx + radius * std::cos(a), cy + radius * std::sin(a));
+    }
+    const float alpha = active ? 0.24f : 0.10f;
+    m_UiRenderer->DrawConvexPoly(ring, segments, ZSlate::UIColor(0.85f, 0.90f, 1.0f, alpha));
+
+    Vector2 knob[16];
+    for (int i = 0; i < 16; ++i)
+    {
+        const float a = 2.0f * 3.14159265f * i / 16;
+        knob[i] = Vector2(tx + radius * 0.32f * std::cos(a), ty + radius * 0.32f * std::sin(a));
+    }
+    m_UiRenderer->DrawConvexPoly(knob, 16,
+                                 ZSlate::UIColor(0.55f, 0.80f, 1.0f, active ? 0.55f : 0.20f));
+
+    // Four small arrows marking forward / backward / left / right.
+    const float arrow_len = radius * 0.22f;
+    const float arrow_half = radius * 0.10f;
+    for (int dir = 0; dir < 4; ++dir)
+    {
+        const float ang = dir * 3.14159265f * 0.5f;
+        const float dx = std::cos(ang), dy = std::sin(ang);
+        const float px = -dy, py = dx;
+        const float base = radius * 0.78f;
+        Vector2 tri[3] = {
+            Vector2(cx + dx * (base + arrow_len), cy + dy * (base + arrow_len)),
+            Vector2(cx + dx * base + px * arrow_half, cy + dy * base + py * arrow_half),
+            Vector2(cx + dx * base - px * arrow_half, cy + dy * base - py * arrow_half),
+        };
+        m_UiRenderer->DrawConvexPoly(tri, 3, ZSlate::UIColor(0.95f, 0.97f, 1.0f, active ? 0.5f : 0.28f));
+    }
 }
 
 void UISystem::Shutdown()

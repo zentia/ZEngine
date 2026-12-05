@@ -199,6 +199,14 @@ public:
 
     /// 摇杆半径（像素）：手指偏离按下点这么多即满舵。0 = 屏幕短边的 1/4。
     void SetTouchStickRadius(float radius_pixels) { m_TouchStickRadiusPixels = radius_pixels; }
+    float GetTouchStickRadius() const { return ResolveTouchStickRadius(); }
+
+    /// Current visual state for a joystick overlay. Returns false when no
+    /// stick finger is down. out_center is the press anchor, out_thumb the
+    /// clamped knob centre, out_radius the full-deflection radius.
+    bool GetTouchStickState(float& out_cx, float& out_cy,
+                            float& out_thumb_x, float& out_thumb_y,
+                            float& out_radius) const;
 
     /// 指定哪根手指用来转视角（本帧位移 → "Look"）。-1 = 没有。
     void SetTouchLookPointer(int pointer_id) { m_TouchLookPointerId = pointer_id; }

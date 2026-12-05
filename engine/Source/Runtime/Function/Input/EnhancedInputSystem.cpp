@@ -464,6 +464,34 @@ float EnhancedInputSystem::ResolveTouchStickRadius() const
     return static_cast<float>(width < height ? width : height) * 0.25f;
 }
 
+bool EnhancedInputSystem::GetTouchStickState(float& out_cx, float& out_cy,
+                                              float& out_thumb_x, float& out_thumb_y,
+                                              float& out_radius) const
+{
+    if (!m_TouchStickEnabled || m_TouchStickPointerId < 0)
+    {
+        return false;
+    }
+    const auto it = m_Touches.find(m_TouchStickPointerId);
+    if (it == m_Touches.end())
+    {
+        return false;
+    }
+    const TouchPoint& p = it->second;
+    float dx = 0.0f, dy = 0.0f;
+    GetTouchDelta(m_TouchStickPointerId, dx, dy);
+    out_radius = ResolveTouchStickRadius();
+    float nx = dx / out_radius;
+    float ny = -dy / out_radius;
+    const float len = std::sqrt(nx * nx + ny * ny);
+    if (len > 1.0f) { nx /= len; ny /= len; }
+    out_cx      = p.start_x;
+    out_cy      = p.start_y;
+    out_thumb_x = p.start_x + nx * out_radius;
+    out_thumb_y = p.start_y + ny * out_radius;
+    return true;
+}
+
 void EnhancedInputSystem::ApplyTouchAxes()
 {
     // 摇杆：相对按下点的位移归一化 → "Move" 的 Axis2D。
