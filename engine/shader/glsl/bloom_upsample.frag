@@ -41,7 +41,7 @@ vec3 Sanitize(vec3 c, float cap)
 
 vec3 TentFetch(float dx, float dy)
 {
-    return Sanitize(texture(in_lower, in_uv + vec2(dx, dy) * ubo.texel_size.xy).rgb,
+    return Sanitize(textureLod(in_lower, in_uv + vec2(dx, dy) * ubo.texel_size.xy, 0.0).rgb,
                     ubo.combine_params.z);
 }
 
@@ -59,7 +59,7 @@ void main()
                  TentFetch( 1.0,  1.0) * 1.0;
     lower *= (1.0 / 16.0);
 
-    vec3 same = Sanitize(texture(in_same, in_uv).rgb, ubo.combine_params.z);
+    vec3 same = Sanitize(textureLod(in_same, in_uv, 0.0).rgb, ubo.combine_params.z);
 
     // combine_params.z is the safety clamp: a pathological HDR scene can otherwise
     // produce a bloom that blows out and never recovers.

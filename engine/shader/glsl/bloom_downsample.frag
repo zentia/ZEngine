@@ -42,7 +42,9 @@ vec3 Sanitize(vec3 c)
 
 vec3 Fetch(float dx, float dy)
 {
-    return Sanitize(texture(in_color, in_uv + vec2(dx, dy) * ubo.texel_size.xy).rgb);
+    // Explicit LOD 0: fullscreen-triangle implicit derivatives are unreliable
+    // on some mobile drivers and can pick a wrong mip.
+    return Sanitize(textureLod(in_color, in_uv + vec2(dx, dy) * ubo.texel_size.xy, 0.0).rgb);
 }
 
 void main()

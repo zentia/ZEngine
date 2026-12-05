@@ -61,10 +61,10 @@ void main()
 
     // 4-tap box: the destination is half the source resolution, so a 2x2 source box
     // maps exactly onto one destination pixel.
-    vec3 a = texture(in_color, in_uv + vec2(-1.0, -1.0) * ts).rgb;
-    vec3 b = texture(in_color, in_uv + vec2( 1.0, -1.0) * ts).rgb;
-    vec3 c = texture(in_color, in_uv + vec2(-1.0,  1.0) * ts).rgb;
-    vec3 d = texture(in_color, in_uv + vec2( 1.0,  1.0) * ts).rgb;
+    vec3 a = textureLod(in_color, in_uv + vec2(-1.0, -1.0) * ts, 0.0).rgb;
+    vec3 b = textureLod(in_color, in_uv + vec2( 1.0, -1.0) * ts, 0.0).rgb;
+    vec3 c = textureLod(in_color, in_uv + vec2(-1.0,  1.0) * ts, 0.0).rgb;
+    vec3 d = textureLod(in_color, in_uv + vec2( 1.0,  1.0) * ts, 0.0).rgb;
 
     vec3 color = (a + b + c + d) * 0.25;
     color = KarisAverage(color);

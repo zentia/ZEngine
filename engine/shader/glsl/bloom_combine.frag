@@ -39,16 +39,16 @@ vec3 Sanitize(vec3 c, float cap)
 
 void main()
 {
-    vec3 scene = texture(in_scene, in_uv).rgb;
+    vec3 scene = textureLod(in_scene, in_uv, 0.0).rgb;
 
-    vec3 tight = Sanitize(texture(in_bloom, in_uv).rgb, ubo.combine_params.z);
+    vec3 tight = Sanitize(textureLod(in_bloom, in_uv, 0.0).rgb, ubo.combine_params.z);
 
     // 4-tap wide gather at 4x the output texel size.
     vec2 ts = ubo.texel_size.zw * 4.0;
-    vec3 wide = (Sanitize(texture(in_bloom, in_uv + vec2(-1.0, -1.0) * ts).rgb, ubo.combine_params.z) +
-                 Sanitize(texture(in_bloom, in_uv + vec2( 1.0, -1.0) * ts).rgb, ubo.combine_params.z) +
-                 Sanitize(texture(in_bloom, in_uv + vec2(-1.0,  1.0) * ts).rgb, ubo.combine_params.z) +
-                 Sanitize(texture(in_bloom, in_uv + vec2( 1.0,  1.0) * ts).rgb, ubo.combine_params.z)) * 0.25;
+    vec3 wide = (Sanitize(textureLod(in_bloom, in_uv + vec2(-1.0, -1.0) * ts, 0.0).rgb, ubo.combine_params.z) +
+                 Sanitize(textureLod(in_bloom, in_uv + vec2( 1.0, -1.0) * ts, 0.0).rgb, ubo.combine_params.z) +
+                 Sanitize(textureLod(in_bloom, in_uv + vec2(-1.0,  1.0) * ts, 0.0).rgb, ubo.combine_params.z) +
+                 Sanitize(textureLod(in_bloom, in_uv + vec2( 1.0,  1.0) * ts, 0.0).rgb, ubo.combine_params.z)) * 0.25;
 
     vec3 bloom = Sanitize(mix(tight, wide, clamp(ubo.combine_params.y, 0.0, 1.0)), ubo.combine_params.z);
 
