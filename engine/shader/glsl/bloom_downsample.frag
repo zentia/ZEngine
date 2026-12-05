@@ -49,32 +49,23 @@ vec3 Fetch(float dx, float dy)
 
 void main()
 {
-    //  A B C
-    //   D E
-    //  F G H
-    //   I J
-    //  K L M
-    vec3 a = Fetch(-2.0, -2.0);
-    vec3 b = Fetch( 0.0, -2.0);
-    vec3 c = Fetch( 2.0, -2.0);
-    vec3 d = Fetch(-1.0, -1.0);
-    vec3 e = Fetch( 1.0, -1.0);
-    vec3 f = Fetch(-2.0,  0.0);
-    vec3 g = Fetch( 0.0,  0.0);
-    vec3 h = Fetch( 2.0,  0.0);
-    vec3 i = Fetch(-1.0,  1.0);
-    vec3 j = Fetch( 1.0,  1.0);
-    vec3 k = Fetch(-2.0,  2.0);
-    vec3 l = Fetch( 0.0,  2.0);
-    vec3 m = Fetch( 2.0,  2.0);
-
-    // Each group of four is averaged (the 0.25) and the centre group carries half the
-    // total weight: 0.5 * 0.25 = 0.125, and 0.125 * 0.25 = 0.03125 for the outer four.
-    vec3 result = (d + e + i + j) * 0.125 +
-                  (a + b + g + f) * 0.03125 +
-                  (b + c + h + g) * 0.03125 +
-                  (f + g + l + k) * 0.03125 +
-                  (g + h + m + l) * 0.03125;
+    // 2x2 box downsample with explicit LOD 0. The 13-tap Jimenez filter used
+    // here previously produced intermittent saturated coloured blobs on this
+    // Adreno device; a plain 2x2 box is stable and adequate because the up-chain
+    // tent filter already does the wide blur.
+    ivec2 sz = textureSize(in_color, 0);
+    ivec2 p = ivec2(in_uv * vec2(sz));
+    ivec2 hi = sz - ivec2(1);
+    vec3 result = vec3(0.0);
+    for (int y = 0; y < 2; ++y)
+    {
+        for (int x = 0; x < 2; ++x)
+        {
+            ivec2 q = clamp(p + ivec2(x, y), ivec2(0), hi);
+            result += Sanitize(texelFetch(in_color, q, 0).rgb);
+        }
+    }
+    result *= 0.25;
 
     out_color = vec4(Sanitize(result), 1.0);
 }

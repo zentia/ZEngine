@@ -548,6 +548,7 @@ BloomPass::PassBinding BloomPass::AllocateBinding(uint32_t layout_index,
     }
 
     m_Rhi->UpdateDescriptorSets(static_cast<uint32_t>(write_count), writes, 0, nullptr);
+    binding.texture0 = texture0;
     return binding;
 }
 
@@ -774,8 +775,11 @@ void BloomPass::DumpChain(const char* dump_dir, const char* trigger_file)
     {
         std::fprintf(meta, "scene %ux%u hdr_format=%d mip_count=%zu\n", m_Width, m_Height,
                      static_cast<int>(m_HdrFormat), m_Down.size());
-        auto print_binding = [&](const char* kind, size_t idx, const PassBinding& b)
+        auto print_binding = [&](const char* kind, size_t idx, const PassBinding& b, RHIImageView* expect)
         {
+            std::fprintf(meta, "%s_%zu texture0=%p expected=%p %s\n", kind, idx,
+                         static_cast<void*>(b.texture0), static_cast<void*>(expect),
+                         (b.texture0 == expect) ? "OK" : "MISMATCH");
             BloomUniformBuffer ub {};
             void* p = nullptr;
             if (b.ubo_memory != nullptr &&
@@ -793,10 +797,14 @@ void BloomPass::DumpChain(const char* dump_dir, const char* trigger_file)
                 std::fprintf(meta, "%s_%zu MAP_FAILED\n", kind, idx);
             }
         };
-        print_binding("prefilter", 0, m_PrefilterBinding);
-        for (size_t i = 0; i < m_DownBindings.size(); ++i) print_binding("down", i, m_DownBindings[i]);
-        for (size_t i = 0; i < m_UpBindings.size(); ++i) print_binding("up", i, m_UpBindings[i]);
-        print_binding("combine", 0, m_CombineBinding);
+        print_binding("prefilter", 0, m_PrefilterBinding, m_SceneInput);
+        for (size_t i = 0; i < m_DownBindings.size(); ++i)
+            print_binding("down", i, m_DownBindings[i], m_Down[i].view);
+        for (size_t i = 0; i < m_UpBindings.size(); ++i)
+            print_binding("up", i, m_UpBindings[i],
+                          (i + 1 == m_Down.size() - 1) ? m_Down[m_Down.size() - 1].view
+                                                       : m_Up[i + 1].view);
+        print_binding("combine", 0, m_CombineBinding, m_SceneInput);
         for (size_t i = 0; i < m_Down.size(); ++i)
             std::fprintf(meta, "target down_%zu %ux%u\n", i, m_Down[i].width, m_Down[i].height);
         std::fclose(meta);

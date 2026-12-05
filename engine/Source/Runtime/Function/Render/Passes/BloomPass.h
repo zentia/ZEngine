@@ -131,6 +131,7 @@ private:
         RHIDescriptorSet* set {nullptr};
         RHIBuffer* ubo {nullptr};
         RHIDeviceMemory* ubo_memory {nullptr};
+        RHIImageView* texture0 {nullptr}; // diagnostic: what this set actually points at
     };
 
     void SetupRenderPass();

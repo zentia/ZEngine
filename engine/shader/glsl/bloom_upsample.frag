@@ -41,8 +41,11 @@ vec3 Sanitize(vec3 c, float cap)
 
 vec3 TentFetch(float dx, float dy)
 {
-    return Sanitize(textureLod(in_lower, in_uv + vec2(dx, dy) * ubo.texel_size.xy, 0.0).rgb,
-                    ubo.combine_params.z);
+    // Integer coordinate fetch: implicit derivatives / sampler filtering on
+    // fullscreen triangles produced intermittent saturated blobs on this device.
+    ivec2 sz = textureSize(in_lower, 0);
+    ivec2 p = clamp(ivec2(in_uv * vec2(sz)) + ivec2(dx, dy), ivec2(0), sz - ivec2(1));
+    return Sanitize(texelFetch(in_lower, p, 0).rgb, ubo.combine_params.z);
 }
 
 void main()
@@ -59,7 +62,9 @@ void main()
                  TentFetch( 1.0,  1.0) * 1.0;
     lower *= (1.0 / 16.0);
 
-    vec3 same = Sanitize(textureLod(in_same, in_uv, 0.0).rgb, ubo.combine_params.z);
+    ivec2 same_sz = textureSize(in_same, 0);
+    ivec2 same_p = clamp(ivec2(in_uv * vec2(same_sz)), ivec2(0), same_sz - ivec2(1));
+    vec3 same = Sanitize(texelFetch(in_same, same_p, 0).rgb, ubo.combine_params.z);
 
     // combine_params.z is the safety clamp: a pathological HDR scene can otherwise
     // produce a bloom that blows out and never recovers.
