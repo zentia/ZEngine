@@ -72,10 +72,35 @@ void RenderResource::UpdatePerFrameBuffer(std::shared_ptr<RenderScene> render_sc
     // a single TAA history.
     if (viewport_type == ViewportType::game)
     {
-        if (RHI* rhi = GET_SYSTEM(RHI))
+        // Only advance the Halton sequence while the camera actually moves. With a
+        // static view the jittered reprojection keeps sampling history at a slightly
+        // different sub-pixel each frame, so TAA never converges and the whole image
+        // shimmers. Freezing the jitter makes clip_to_world and world_to_prev_clip
+        // agree exactly, while a moving camera still gets full sub-pixel supersampling.
+        static Matrix4x4 s_last_jitter_view = Matrix4x4::ZERO;
+        static bool s_have_jitter_view = false;
+        bool view_changed = !s_have_jitter_view;
+        for (int r = 0; r < 4 && !view_changed; ++r)
         {
-            const RHIExtent2D& extent = rhi->GetSwapchainInfo().extent;
-            camera->AdvanceTaaJitter(extent.width, extent.height);
+            for (int c = 0; c < 4; ++c)
+            {
+                if (view_matrix.m_Mat[r][c] != s_last_jitter_view.m_Mat[r][c])
+                {
+                    view_changed = true;
+                    break;
+                }
+            }
+        }
+        s_last_jitter_view = view_matrix;
+        s_have_jitter_view = true;
+
+        if (view_changed)
+        {
+            if (RHI* rhi = GET_SYSTEM(RHI))
+            {
+                const RHIExtent2D& extent = rhi->GetSwapchainInfo().extent;
+                camera->AdvanceTaaJitter(extent.width, extent.height);
+            }
         }
     }
 
