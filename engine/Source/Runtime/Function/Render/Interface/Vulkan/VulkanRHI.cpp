@@ -329,11 +329,17 @@ bool VulkanRHI::Initialize()
 
 #if defined(__GNUC__)
     // https://gcc.gnu.org/onlinedocs/cpp/Common-Predefined-Macros.html
-    #if defined(__linux__)
+    // Android also defines __linux__, but its Vulkan loader discovers debug
+    // layers through the system GPU-debug-layer settings (RenderDoc sets
+    // global enable_gpu_debug_layers / gpu_debug_layer_app). Setting
+    // VK_LAYER_PATH here would override that with an invalid literal path and
+    // break RenderDoc frame capture.
+    #if defined(__linux__) && !defined(__ANDROID__) && !defined(Z_PLATFORM_OHOS)
     char const* vk_layer_path = ZENGINE_XSTR(ZENGINE_VK_LAYER_PATH);
     setenv("VK_LAYER_PATH", vk_layer_path, 1);
-    #elif defined(__OHOS__)
-    // OHOS uses the system Vulkan loader from the native SDK/sysroot.
+    #elif defined(__OHOS__) || defined(Z_PLATFORM_OHOS) || defined(__ANDROID__)
+    // OHOS and Android use the system Vulkan loader and the platform's GPU
+    // debug-layer mechanism; no VK_LAYER_PATH override.
     #elif defined(__MACH__)
     // https://developer.apple.com/library/archive/documentation/Porting/Conceptual/PortingUnix/compiling/compiling.html
     char const* vk_layer_path = ZENGINE_XSTR(ZENGINE_VK_LAYER_PATH);

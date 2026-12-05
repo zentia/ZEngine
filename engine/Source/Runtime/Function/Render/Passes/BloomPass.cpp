@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace
 {
@@ -760,23 +761,40 @@ void BloomPass::Draw()
     const float debug_color[4] = {1.0f, 0.85f, 0.2f, 1.0f};
     m_Rhi->PushEvent(command_buffer, "Bloom", debug_color);
 
+    // VK_EXT_debug_utils labels show up as named regions in RenderDoc, which is
+    // what makes a captured frame useful for locating which mip first goes bad.
+    const float label_color[4] = {0.55f, 0.75f, 1.0f, 1.0f};
+    auto label = [&](const char* name) { m_Rhi->PushEvent(command_buffer, name, label_color); };
+
     // 1. Threshold + half-res extraction.
+    label("Bloom.Prefilter");
     DrawStage(kPipelinePrefilter, m_PrefilterBinding, m_Down[0]);
+    m_Rhi->PopEvent(command_buffer);
 
     // 2. Downsample the rest of the chain.
     for (size_t i = 0; i < m_DownBindings.size(); ++i)
     {
+        char name[48];
+        std::snprintf(name, sizeof(name), "Bloom.Downsample[%zu]", i);
+        label(name);
         DrawStage(kPipelineDownsample, m_DownBindings[i], m_Down[i + 1]);
+        m_Rhi->PopEvent(command_buffer);
     }
 
     // 3. Upsample back up, coarse -> fine. U[j] is written before U[j-1] reads it.
     for (size_t j = m_UpBindings.size(); j-- > 0;)
     {
+        char name[48];
+        std::snprintf(name, sizeof(name), "Bloom.Upsample[%zu]", j);
+        label(name);
         DrawStage(kPipelineUpsample, m_UpBindings[j], m_Up[j]);
+        m_Rhi->PopEvent(command_buffer);
     }
 
     // 4. Composite onto the scene at full resolution.
+    label("Bloom.Combine");
     DrawStage(kPipelineCombine, m_CombineBinding, m_Output);
+    m_Rhi->PopEvent(command_buffer);
 
     m_Rhi->PopEvent(command_buffer);
 }
