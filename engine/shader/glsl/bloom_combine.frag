@@ -39,7 +39,9 @@ vec3 Sanitize(vec3 c, float cap)
 
 void main()
 {
-    vec3 scene = textureLod(in_scene, in_uv, 0.0).rgb;
+    // TAA resolve output can intermittently contain NaN/Inf on this device.
+    // Those would survive the final add and blow up the frame.
+    vec3 scene = Sanitize(textureLod(in_scene, in_uv, 0.0).rgb, 64.0);
 
     vec3 tight = Sanitize(textureLod(in_bloom, in_uv, 0.0).rgb, ubo.combine_params.z);
 

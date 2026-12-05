@@ -43,9 +43,9 @@ vec3 TentFetch(float dx, float dy)
 {
     // Integer coordinate fetch: implicit derivatives / sampler filtering on
     // fullscreen triangles produced intermittent saturated blobs on this device.
-    ivec2 sz = textureSize(in_lower, 0);
+    ivec2 sz = textureSize(in_same, 0);
     ivec2 p = clamp(ivec2(in_uv * vec2(sz)) + ivec2(dx, dy), ivec2(0), sz - ivec2(1));
-    return Sanitize(texelFetch(in_lower, p, 0).rgb, ubo.combine_params.z);
+    return Sanitize(texelFetch(in_same, p, 0).rgb, ubo.combine_params.z);
 }
 
 void main()
