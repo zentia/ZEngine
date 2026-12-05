@@ -66,6 +66,9 @@ TRACE_MARKERS = {
     "rhi_thread": "RHISubmitDrawListsCmd reached RHI thread",
     "single_begin": "TickSingleThreaded first frame begin",
     "single_done": "TickSingleThreaded first frame completed",
+    "render_thread_begin": "TickRenderThread begin",
+    "render_thread_done": "TickRenderThread completed",
+    "rhi_thread_done": "TickRHIThread completed",
 }
 
 
@@ -179,7 +182,11 @@ def verdict(eng, host, trace, cap):
         if not (eng.get("single_frame_begin") or trace.get("single_begin")):
             return "NO_SINGLE_FRAME: single-thread Tick never began."
         if not (eng.get("single_frame_done") or trace.get("single_done")):
-            return "FIRST_FRAME_STALLED: TickSingleThreaded began but did not complete (particle/texture/GPU stall)."
+            if not trace.get("render_thread_done"):
+                return "CRASH_IN_TICK_RENDER_THREAD: TickRenderThread did not complete (nanite/PreparePassData/BuildDrawLists crash)."
+            if not trace.get("rhi_thread_done"):
+                return "CRASH_IN_TICK_RHI_THREAD: TickRHIThread did not complete (SubmitDrawLists/present crash)."
+            return "FIRST_FRAME_STALLED: both halves returned but single-thread frame marker missing."
         if not eng.get("prepare_state"):
             return "NO_PREPARE_SINGLE: frame completed but PrepareBeforePass never called."
         return "SINGLE_THREAD_NO_PRESENT: frame completed and prepare reached, but no First frame presented."

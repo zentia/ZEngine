@@ -1369,8 +1369,29 @@ void RenderSystem::TickSingleThreaded(float delta_time)
         }
     }
 
+    // Synchronous stage markers: if the first frame crashes, the last marker
+    // in zengine-frame-trace.log tells exactly which half of the single-thread
+    // path was in flight (bqlog is async and loses the tail on a crash).
+    auto trace_stage = [](const char* stage) {
+        static bool s_first = true;
+        if (!s_first)
+        {
+            return;
+        }
+        s_first = false;
+        if (FILE* f = std::fopen("/sdcard/Download/DSH-Go/zengine-logs/zengine-frame-trace.log", "a"); f != nullptr)
+        {
+            std::fputs(stage, f);
+            std::fclose(f);
+        }
+    };
+    trace_stage("TickRenderThread begin\n");
+
     TickRenderThread(delta_time);
+    trace_stage("TickRenderThread completed\n");
+
     TickRHIThread();
+    trace_stage("TickRHIThread completed\n");
 
     static bool s_logged_first_single_done = false;
     if (!s_logged_first_single_done)

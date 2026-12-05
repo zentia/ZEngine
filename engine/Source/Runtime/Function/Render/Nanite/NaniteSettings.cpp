@@ -15,7 +15,19 @@ namespace
     int g_enable {kDefaults.enabled ? 1 : 0};
     int g_lod {kDefaults.enable_lod ? 1 : 0};
     int g_culling {kDefaults.enable_culling ? 1 : 0};
+#if defined(__ANDROID__)
+    // Android Player: the first frame crashed right after
+    // "nanite: cluster-cull compute pipeline ready -- GPU cluster culling is
+    // live" (09:18 real-device log), with TickSingleThreaded's synchronous
+    // "first frame begin" written but "completed" never written.  GPU cluster
+    // culling does descriptor-set allocation + buffer uploads + compute
+    // dispatch/wait inside TickRenderThread, i.e. BEFORE PrepareBeforePass.
+    // Default it off on Android; the CPU culling path stays available and
+    // r.Nanite.GPU=1 still re-enables it for investigation.
+    int g_gpu {0};
+#else
     int g_gpu {kDefaults.use_gpu_culling ? 1 : 0};
+#endif
     float g_max_screen_error {kDefaults.max_screen_error};
     float g_lod_bias {kDefaults.lod_bias};
 }  // namespace
