@@ -24,20 +24,26 @@ layout(set = 0, binding = 2) uniform sampler2D in_bloom;
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
+vec3 Sanitize(vec3 c, float cap)
+{
+    bvec3 finite = lessThan(abs(c), vec3(1e30));
+    return mix(vec3(0.0), clamp(c, vec3(0.0), vec3(cap)), finite);
+}
+
 void main()
 {
     vec3 scene = texture(in_scene, in_uv).rgb;
 
-    vec3 tight = texture(in_bloom, in_uv).rgb;
+    vec3 tight = Sanitize(texture(in_bloom, in_uv).rgb, ubo.combine_params.z);
 
     // 4-tap wide gather at 4x the output texel size.
     vec2 ts = ubo.texel_size.zw * 4.0;
-    vec3 wide = (texture(in_bloom, in_uv + vec2(-1.0, -1.0) * ts).rgb +
-                 texture(in_bloom, in_uv + vec2( 1.0, -1.0) * ts).rgb +
-                 texture(in_bloom, in_uv + vec2(-1.0,  1.0) * ts).rgb +
-                 texture(in_bloom, in_uv + vec2( 1.0,  1.0) * ts).rgb) * 0.25;
+    vec3 wide = (Sanitize(texture(in_bloom, in_uv + vec2(-1.0, -1.0) * ts).rgb, ubo.combine_params.z) +
+                 Sanitize(texture(in_bloom, in_uv + vec2( 1.0, -1.0) * ts).rgb, ubo.combine_params.z) +
+                 Sanitize(texture(in_bloom, in_uv + vec2(-1.0,  1.0) * ts).rgb, ubo.combine_params.z) +
+                 Sanitize(texture(in_bloom, in_uv + vec2( 1.0,  1.0) * ts).rgb, ubo.combine_params.z)) * 0.25;
 
-    vec3 bloom = mix(tight, wide, clamp(ubo.combine_params.y, 0.0, 1.0));
+    vec3 bloom = Sanitize(mix(tight, wide, clamp(ubo.combine_params.y, 0.0, 1.0)), ubo.combine_params.z);
 
     // Additive, in HDR, before tone mapping -- that is the whole point of doing bloom
     // on the HDR buffer rather than after the LDR conversion.

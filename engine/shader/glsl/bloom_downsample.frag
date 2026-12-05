@@ -24,9 +24,18 @@ layout(set = 0, binding = 1) uniform BloomUB
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
+// Kill NaN/Inf and cap pathological HDR values before they enter the mip
+// chain, where the tent filters would spread them into saturated coloured blobs.
+const float kBloomCap = 16.0;
+vec3 Sanitize(vec3 c)
+{
+    bvec3 finite = lessThan(abs(c), vec3(1e30));
+    return mix(vec3(0.0), clamp(c, vec3(0.0), vec3(kBloomCap)), finite);
+}
+
 vec3 Fetch(float dx, float dy)
 {
-    return texture(in_color, in_uv + vec2(dx, dy) * ubo.texel_size.xy).rgb;
+    return Sanitize(texture(in_color, in_uv + vec2(dx, dy) * ubo.texel_size.xy).rgb);
 }
 
 void main()
@@ -58,5 +67,5 @@ void main()
                   (f + g + l + k) * 0.03125 +
                   (g + h + m + l) * 0.03125;
 
-    out_color = vec4(result, 1.0);
+    out_color = vec4(Sanitize(result), 1.0);
 }

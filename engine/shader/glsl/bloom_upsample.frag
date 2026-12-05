@@ -26,9 +26,16 @@ layout(set = 0, binding = 2) uniform sampler2D in_same;  // same-size mip from t
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
+vec3 Sanitize(vec3 c, float cap)
+{
+    bvec3 finite = lessThan(abs(c), vec3(1e30));
+    return mix(vec3(0.0), clamp(c, vec3(0.0), vec3(cap)), finite);
+}
+
 vec3 TentFetch(float dx, float dy)
 {
-    return texture(in_lower, in_uv + vec2(dx, dy) * ubo.texel_size.xy).rgb;
+    return Sanitize(texture(in_lower, in_uv + vec2(dx, dy) * ubo.texel_size.xy).rgb,
+                    ubo.combine_params.z);
 }
 
 void main()
@@ -45,7 +52,7 @@ void main()
                  TentFetch( 1.0,  1.0) * 1.0;
     lower *= (1.0 / 16.0);
 
-    vec3 same = texture(in_same, in_uv).rgb;
+    vec3 same = Sanitize(texture(in_same, in_uv).rgb, ubo.combine_params.z);
 
     // combine_params.z is the safety clamp: a pathological HDR scene can otherwise
     // produce a bloom that blows out and never recovers.
