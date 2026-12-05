@@ -650,6 +650,34 @@ Nanite GPU 剔除首帧崩溃；另有 compositeAlpha 与 SUBOPTIMAL 修复。
 因此**没有拿到画面截图**。需要用户目视确认画面非黑；在此之前不把
 「画面已出」当作已验证的事实（尽管 present 已被日志证实）。
 
+## 6.15 第 22 轮：帧内容侧的日志证据；截图仍被系统安全窗口拦
+
+把 ZEngine 再次拉到前台后，日志又增长了一整段（13683 行）。从中提取
+**帧内容**（而非仅 present）证据：
+
+- `BindlessTonemapPass::Draw` 系列每帧约 7 条，共 814 次：
+  `ENTRY`、`about to begin render pass (framebuffer=0x..., width=2592,
+  height=1220)`、`calling RecordBackendTonemap (bindless_slot=1)`、
+  `RecordBackendTonemap returned`、`Tonemap render pass ended`、
+  `render pass ended`；`Draw` / `Tonemap` / `Pass` 关键字各 6514~6515 次。
+  说明 RP1 -> tonemap -> RP2 combine_ui 的完整帧链每帧都在实际录制命令，
+  不是「空帧 present」。
+- `BindlessTonemapPass::Draw: Tonemap should write RED to backup_even, but
+  combine_ui shows BLACK -> Tonemap output is lost!`
+  （`BindlessTonemapPass.cpp:556`）是仓库遗留的**无条件每帧 DEBUG 文本**，
+  静态描述一处历史调试问题；它既不是运行时检测结果，也不能证明当前
+  画面黑或正常，判读时必须排除。
+- 该段 `PrepareBeforePass state: headless=0 surface=1 swapchain=1`、
+  `ParticlePass: Android - skipping emitter init`、
+  `r.Nanite.GPU=0` 生效；无 `vkQueuePresentKHR failed`，无异常。
+
+**截图仍未拿到**：ZEngine 前台被系统判为安全窗口，
+`screen image:true` 返回「安全窗口（禁止截屏 / 读取）」；
+`mcp__phone__android_shell` 仍 `connectFailed`，`screencap` 走不通。
+因此 objective 里「真机 screencap / 目视验证首帧出现」这一条仍缺
+**像素/目视证据**，只能由用户目视确认。在此之前不把「画面已出」
+当作已验证事实，尽管 present 与完整帧链已被日志证实。
+
 ## 7. 诚实边界
 
 - 未做真机验证，未确认首帧出现，未确认哪个候选是真根因。
