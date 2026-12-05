@@ -65,17 +65,44 @@
    Texture2D .zasset siblings"，幂等、跳过已存在产物）。
    它由编辑器侧驱动；本机 proot 无 X11/GPU，跑不了 ZEditor 的导入流程。
 
-### 可选修复路径（尚未执行，需用户决策）
+### 采用的方案：本机 headless ZEditor 导入（`f7c5b3e0`）
 
-| 方案 | 说明 | 风险/成本 |
-|---|---|---|
-| A. 桌面 Editor 跑一次导入 | 在能跑 ZEditor 的机器上打开工程，让 `ImportProjectTextures()` 生成 `asset/_Generated/Textures/*.zasset`，再用 `scripts/build_android_aarch64_apk.py` 重打包 | 需另一台机器；与 AGENTS.md 的 no-.meta / `_Generated` 约定一致，最正统 |
-| B. 打包脚本离线 cook | 在 Python 侧复刻 `SerializedFile` 的 `Texture2D` 二进制格式生成 `.zasset` | 需复刻 schema/TypeTree，风险高、易产生不兼容产物 |
-| C. 运行时源图兜底 | `AssignTextureFromAssetPath()` 在三步 `.zasset` 落空时，直接把源 `.tga` 解码成 `Texture2D`（包里有源图） | 改 Runtime 热路径，需处理解码/上传/mip，工作量中等但能自洽 |
+用户提议「Android 打包 editor.apk，在那里导入再打包」。核实后发现
+**不需要移植 Editor**：`engine/CMakeLists.txt` 的 Android 分支明确
+`skipping Editor/Profiler`（ZEditor 是 GLFW 桌面宿主、`add_executable`，
+平台实现只有 Win/Mac/Linux），但本机已编出的 **headless ZEditor**
+（`bin/Debug/ZEditor`，无 X11 显示也能跑）会走
+`RegisterRuntime + RegisterEditor + START_SYSTEM()`，其中
+`EditorAssetManager::Initialize()` 自动调用
+`TextureImporter::ImportProjectTextures()`（`TextureImporter.cpp:770`），
+其「首次播种」分支扫描 content 根下所有源图，按
+`ProjectInfo::GetGeneratedTexturePath()` 生成
+`<content>/_Generated/Textures/<rel>.zasset`。幂等（已存在则跳过）。
 
-**当前状态**：只做了排查与记录，未改 `AssignTextureFromAssetPath()` 与打包脚本。
-用户目视确认「启动正常」，说明画面已出；贴图缺失影响的是**画面材质细节**，
-不影响 present/首帧。要不要继续修贴图，按上表选一条。
+固化为 `scripts/import_project_textures.sh`：
+
+```
+scripts/import_project_textures.sh [project_dir] [zeditor_binary]
+# 内部：ZEditor -p <project>/ZGameSmoke.zproject --pie 2
+```
+
+一次 60s 无人值守运行完成导入；复跑验证幂等。结果：
+- **19 个 `Texture2D .zasset` 产物**（magic `SSAZ`，含 mip/压缩数据），
+  覆盖 `objects/_textures/*`、角色贴图、`texture/default/*`、
+  `texture/lut/*` 共 19 张源图。
+- 剩余 14 张 `.hdr`（skybox irradiance/specular、brdf、spark）**不需要产物**：
+  它们走 `RenderResourceBase::LoadTextureHDR` 直接读源文件，
+  真机日志 `UploadIblResources: irradiance loaded TRUE` 已证实该路径可用。
+- 产物与 `.zengine_asset_list` 打进 APK：`_Generated/Textures` 19 项，
+  清单 417 项，APK 09:56（114.7 MB）验签 OK。
+
+未改 `AssignTextureFromAssetPath()` 与运行时解析逻辑 —— 走的是仓库既有的
+正统导入管线，与 AGENTS.md 的 `no-.meta` / `_Generated` 约定一致。
+其余两条候选路径（B 打包脚本离线 cook、C 运行时源图兜底）未采用。
+
+**待真机复验**：装 09:56 版启动，确认
+`Material: legacy texture path ... could not be resolved` 警告消失、
+材质贴图生效。日志清理与贴图产物都已编入同一个包。
 
 ## 3. 产物
 
