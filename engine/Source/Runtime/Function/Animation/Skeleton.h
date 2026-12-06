@@ -45,6 +45,9 @@ public:
     ~Skeleton();
 
     void BuildSkeleton(SkeletonData& skeleton_definition);
+    /// Override the derived inverse-bind matrices with the mesh's authored
+    /// bindposes (Unity's SkinnedMeshRenderer contract). Empty = keep derived.
+    void SetInverseBindMatrices(const std::vector<Matrix4x4>& bindposes);
     void ApplyAnimation(const BlendStateWithClipData& blend_state);
 
     /// Fills `out_result` with one skinning matrix per bone. Takes an out

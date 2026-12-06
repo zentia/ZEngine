@@ -67,8 +67,8 @@ def mat_to_v(m):
     r=m[:3,:3]; t=m[:3,3]
     d={"v0":r[0,0],"v1":r[0,1],"v2":r[0,2],"v3":t[0],
        "v4":r[1,0],"v5":r[1,1],"v6":r[1,2],"v7":t[1],
-       "v8":r[2,0],"v9":r[2,1],"v10":r[2,2],"v11":t[2]}
-    return {k:round(float(v),6) for k,v in d.items() if abs(v)>1e-7}
+       "v8":r[2,0],"v9":r[2,1],"v10":r[2,2],"v11":t[2],"v12":0.0,"v13":0.0,"v14":0.0,"v15":1.0}
+    return {k:round(float(v),6) for k,v in d.items()}
 
 
 def main():
@@ -174,10 +174,15 @@ def main():
             # m_Transforms[0] is a leading identity, so joint j's matrix is
             # at index j+1 (the original asset's bind indices run 3..58 for
             # bones 0..57).
-            b[f"index{k}"]=slot_remap[int(J[i][k])]+1 if W[i][k]>0 else 0
+            b[f"index{k}"]=slot_remap[int(J[i][k])] if W[i][k]>0 else 0
             b[f"weight{k}"]=round(W[i][k],6) if W[i][k]>0 else 0.0
         bind.append(b)
-    json.dump({"vertex_buffer":vb,"index_buffer":IDX,"bind":bind},
+    # Unity-style: bindposes[i] is bone i's worldToLocalMatrix at bind time;
+    # BoneWeights4 indices address this array directly (no palette offset).
+    bps=[]
+    for j in joints:
+        bps.append(mat_to_v(np.linalg.inv(Z[j])))
+    json.dump({"vertex_buffer":vb,"index_buffer":IDX,"bind":bind,"bindposes":bps},
               open(os.path.join(out,"mesh_bind.json"),"w"),ensure_ascii=False)
     # ---- texture ----
     try:

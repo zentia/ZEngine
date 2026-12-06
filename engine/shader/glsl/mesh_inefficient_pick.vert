@@ -47,22 +47,22 @@ void main()
             vec4(0.0, 0.0, 0.0, 0.0),
             vec4(0.0, 0.0, 0.0, 0.0));
 
-        if (in_weights.x > 0.0 && in_indices.x > 0)
+        if (in_weights.x > 0.0)
         {
             vertex_blending_matrix += joint_matrices[m_mesh_vertex_blending_max_joint_count * gl_InstanceIndex + in_indices.x] * in_weights.x;
         }
 
-        if (in_weights.y > 0.0 && in_indices.y > 0)
+        if (in_weights.y > 0.0)
         {
             vertex_blending_matrix += joint_matrices[m_mesh_vertex_blending_max_joint_count * gl_InstanceIndex + in_indices.y] * in_weights.y;
         }
 
-        if (in_weights.z > 0.0 && in_indices.z > 0)
+        if (in_weights.z > 0.0)
         {
             vertex_blending_matrix += joint_matrices[m_mesh_vertex_blending_max_joint_count * gl_InstanceIndex + in_indices.z] * in_weights.z;
         }
 
-        if (in_weights.w > 0.0 && in_indices.w > 0)
+        if (in_weights.w > 0.0)
         {
             vertex_blending_matrix += joint_matrices[m_mesh_vertex_blending_max_joint_count * gl_InstanceIndex + in_indices.w] * in_weights.w;
         }

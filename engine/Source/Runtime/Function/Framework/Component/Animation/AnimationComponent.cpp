@@ -3,6 +3,8 @@
 #include "Runtime/BaseClasses/GameObject.h"
 #include "Runtime/Core/Base/Macro.h"
 #include "Runtime/Function/Animation/AnimationSystem.h"
+#include "Runtime/Function/Framework/Component/Mesh/SkinMeshRenderer.h"
+#include "Runtime/Resource/ResType/Data/MeshData.h"
 #include "Runtime/Function/Framework/Component/Motor/MotorComponent.h"
 #include "Runtime/Resource/Asset/AssetManager.h"
 
@@ -41,6 +43,30 @@ void AnimationComponent::PostLoadResource(GameObject* parent_object)
     }
 
     m_Skeleton.BuildSkeleton(*skeleton_res);
+
+    // Unity's SkinnedMeshRenderer owns bindposes[] on the mesh; use them when
+    // authored, otherwise fall back to the matrices derived from binding_pose.
+    if (m_ParentObject != nullptr)
+    {
+        if (const SkinMeshRenderer* smr = m_ParentObject->tryGetComponentConst(SkinMeshRenderer))
+        {
+            const auto& subs = smr->getSubMeshes();
+            if (!subs.empty())
+            {
+                if (auto* am = GET_SYSTEM(AssetManager); am != nullptr)
+                {
+                    if (MeshData* mesh = am->loadAsset<MeshData>(subs[0].m_MeshAsset);
+                        mesh != nullptr && !mesh->bindposes.empty())
+                    {
+                        std::vector<Matrix4x4> bp;
+                        bp.reserve(mesh->bindposes.size());
+                        for (const auto& m : mesh->bindposes) bp.emplace_back(m);
+                        m_Skeleton.SetInverseBindMatrices(bp);
+                    }
+                }
+            }
+        }
+    }
 
     // PR-SK3: an optional state machine. A missing / unreadable controller is
     // reported and the component falls back to the old blend state, so a broken

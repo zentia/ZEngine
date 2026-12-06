@@ -1,6 +1,7 @@
 #pragma once
 #include "Runtime/BaseClasses/Object.h"
 #include "Runtime/Core/Serialize/SerializeUtility.h"
+#include "Runtime/Core/Math/Matrix4.h"
 
 #include <string>
 #include <vector>
@@ -79,4 +80,8 @@ public:
     std::vector<int> index_buffer;
     ZPROPERTY()
     std::vector<SkeletonBinding> bind;
+    // Unity-style bindposes: bindposes[i] is bone i's worldToLocalMatrix at
+    // bind time. BoneWeights indices address this array directly.
+    ZPROPERTY()
+    std::vector<Matrix4x4_> bindposes;
 };

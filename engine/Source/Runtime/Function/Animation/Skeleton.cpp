@@ -69,6 +69,13 @@ void Skeleton::BuildSkeleton(SkeletonData& skeleton_definition)
     }
 }
 
+void Skeleton::SetInverseBindMatrices(const std::vector<Matrix4x4>& bindposes)
+{
+    if (bindposes.empty())
+        return;
+    m_InverseBindMatrices = bindposes;
+}
+
 void Skeleton::ApplyAnimation(const BlendStateWithClipData& blend_state)
 {
     if (!m_Bones)
@@ -211,7 +218,7 @@ void Skeleton::OutputAnimationResult(AnimationResult& out_result)
 
         AnimationResultElement element;
         // +1: slot 0 of the GPU palette is the identity root (see Skinning.h).
-        element.index = bone.GetID() + 1;
+        element.index = bone.GetID();
         element.transform = skinning_matrix.toMatrix4x4_();
         animation_result.node.push_back(element);
     }

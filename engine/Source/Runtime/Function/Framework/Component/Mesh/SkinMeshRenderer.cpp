@@ -11,7 +11,6 @@ namespace
     SkeletonAnimationResult buildAnimationResult(const AnimationComponent* animation_component)
     {
         SkeletonAnimationResult animation_result;
-        animation_result.m_Transforms.push_back({Matrix4x4::IDENTITY});
         if (animation_component != nullptr)
         {
             for (const auto& node : animation_component->GetResult().node)
