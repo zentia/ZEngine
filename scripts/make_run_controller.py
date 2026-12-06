@@ -7,7 +7,7 @@ import sys
 DATA = "asset/objects/character/player/components/animation/data/"
 WALK = DATA + "W2_CrouchWalk_Aim_F_Loop_IP.animation_clip.json"
 RUN = DATA + "Run_Cycle_Loop_IP.animation_clip.json"
-MAP = DATA + "anim.skeleton_map.zasset"
+MAP = DATA + "anim.skeleton_map.json"
 
 
 def state(name, clip, length, speed=1.0):

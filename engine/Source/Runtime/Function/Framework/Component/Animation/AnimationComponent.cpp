@@ -147,7 +147,9 @@ void AnimationComponent::Tick(float delta_time)
         BlendState controller_state = m_AnimationRes.blend_state;
         controller_state.clip_count = animator_state.clip_count;
         controller_state.blend_clip_file_path = animator_state.blend_clip_file_path;
-        controller_state.blend_anim_skel_map_path = animator_state.blend_anim_skel_map_path;
+        // Keep the authored bone map: the AnimatorState's .zasset map resolves
+        // to a different PPtr than the prefab's .json one, and the two produce
+        // different bind-pose bones. Only clips come from the state machine.
         controller_state.blend_clip_file_length = animator_state.blend_clip_file_length;
         controller_state.blend_weight = animator_state.blend_weight;
         controller_state.blend_ratio = animator_state.blend_ratio;
