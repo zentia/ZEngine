@@ -84,7 +84,14 @@ void Skeleton::ApplyAnimation(const BlendStateWithClipData& blend_state)
     // Reused member scratch (P0.2): assign() first, always -- these carry last
     // frame's values otherwise. Capacity survives, so steady state does not
     // allocate.
-    m_AccumulatorScratch.assign(bone_count, AnimationSkinning::BonePose::Identity());
+    // AccumulateBlend() ADDS contributions, so the accumulator must start at
+    // the additive zero. BonePose::Identity() is the NEUTRAL POSE (scale 1,
+    // identity rotation) and using it here made every sampled scale 1+1=2,
+    // which blows the skinned mesh apart as soon as a bone map resolves.
+    AnimationSkinning::BonePose zero_accumulator;
+    zero_accumulator.m_Rotation = Quaternion::ZERO;
+    zero_accumulator.m_Scale    = Vector3::ZERO;
+    m_AccumulatorScratch.assign(bone_count, zero_accumulator);
     m_TotalWeightScratch.assign(bone_count, 0.0f);
     std::vector<AnimationSkinning::BonePose>& accumulator = m_AccumulatorScratch;
     std::vector<float>& total_weight = m_TotalWeightScratch;
@@ -120,7 +127,6 @@ void Skeleton::ApplyAnimation(const BlendStateWithClipData& blend_state)
         // clear; it was a fresh local (one allocation per clip per frame) before.
         std::vector<AnimationSkinning::BonePose>& poses = m_PoseScratch;
         AnimationSkinning::SampleClip(animation_clip, phase, AnimationSkinning::WrapMode::Loop, poses);
-
         const size_t node_count = std::min(poses.size(), anim_skel_map->convert.size());
         for (size_t node_index = 0; node_index < node_count; node_index++)
         {
@@ -149,6 +155,7 @@ void Skeleton::ApplyAnimation(const BlendStateWithClipData& blend_state)
     for (size_t bone_index = 0; bone_index < bone_count; bone_index++)
     {
         AnimationSkinning::BonePose delta = accumulator[bone_index];
+
         AnimationSkinning::NormalizeBlendAccumulator(delta, total_weight[bone_index]);
 
         Vector3 bind_position;
@@ -162,6 +169,7 @@ void Skeleton::ApplyAnimation(const BlendStateWithClipData& blend_state)
         bind_pose.m_Scale = bind_scale;
 
         const AnimationSkinning::BonePose local = AnimationSkinning::ComposeDelta(bind_pose, delta);
+
 
         Bone& bone = m_Bones[bone_index];
         bone.SetPosition(local.m_Position);

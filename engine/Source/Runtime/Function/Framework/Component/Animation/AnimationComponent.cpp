@@ -132,7 +132,26 @@ void AnimationComponent::Tick(float delta_time)
             }
         }
         m_Animator.Tick(delta_time);
-        AnimationSystem::BuildBlendStateWithClipData(m_Animator.GetBlendState(), m_ClipDataScratch);
+        static uint32_t s_anim_diag = 0;
+        if (++s_anim_diag >= 60)
+        {
+            s_anim_diag = 0;
+        }
+        // AnimatorInstance builds a minimal BlendState ("a crossfade blends
+        // every bone", no masks). This skeleton's authored blend state carries
+        // masks and other per-clip metadata that BuildBlendStateWithClipData()
+        // uses to decide which bones stay at their bind pose. Start from that
+        // authored state and overlay only the state machine's clip choices,
+        // otherwise helper bones get animated and the skinned mesh tears apart.
+        const BlendState& animator_state = m_Animator.GetBlendState();
+        BlendState controller_state = m_AnimationRes.blend_state;
+        controller_state.clip_count = animator_state.clip_count;
+        controller_state.blend_clip_file_path = animator_state.blend_clip_file_path;
+        controller_state.blend_anim_skel_map_path = animator_state.blend_anim_skel_map_path;
+        controller_state.blend_clip_file_length = animator_state.blend_clip_file_length;
+        controller_state.blend_weight = animator_state.blend_weight;
+        controller_state.blend_ratio = animator_state.blend_ratio;
+        AnimationSystem::BuildBlendStateWithClipData(controller_state, m_ClipDataScratch);
         m_Skeleton.ApplyAnimation(m_ClipDataScratch);
         m_Skeleton.OutputAnimationResult(m_AnimationRes.animation_result);
         return;
