@@ -1237,7 +1237,9 @@ void RenderResource::UpdateVertexBuffer(RHI* rhi,
         RHIDeviceSize vertex_varying_enable_blending_buffer_size =
             sizeof(MeshVertex::VaryingBlending) * vertex_count;
         RHIDeviceSize vertex_varying_buffer_size = sizeof(MeshVertex::Varying) * vertex_count;
-        RHIDeviceSize vertex_joint_binding_buffer_size = sizeof(MeshVertex::JointBinding) * index_count;
+        // Indexed draws expose gl_VertexIndex (the vertex id from the index
+        // buffer) to the shader, so the palette must be addressed by vertex id.
+        RHIDeviceSize vertex_joint_binding_buffer_size = sizeof(MeshVertex::JointBinding) * vertex_count;
 
         RHIDeviceSize vertex_position_buffer_offset = 0;
         RHIDeviceSize vertex_varying_enable_blending_buffer_offset =
@@ -1301,10 +1303,10 @@ void RenderResource::UpdateVertexBuffer(RHI* rhi,
 
             // TODO: move to assets loading process
 
-            mesh_vertex_joint_binding[index_index].indices[0] = joint_binding_buffer_data[vertex_buffer_index].m_Index0;
-            mesh_vertex_joint_binding[index_index].indices[1] = joint_binding_buffer_data[vertex_buffer_index].m_Index1;
-            mesh_vertex_joint_binding[index_index].indices[2] = joint_binding_buffer_data[vertex_buffer_index].m_Index2;
-            mesh_vertex_joint_binding[index_index].indices[3] = joint_binding_buffer_data[vertex_buffer_index].m_Index3;
+            mesh_vertex_joint_binding[vertex_buffer_index].indices[0] = joint_binding_buffer_data[vertex_buffer_index].m_Index0;
+            mesh_vertex_joint_binding[vertex_buffer_index].indices[1] = joint_binding_buffer_data[vertex_buffer_index].m_Index1;
+            mesh_vertex_joint_binding[vertex_buffer_index].indices[2] = joint_binding_buffer_data[vertex_buffer_index].m_Index2;
+            mesh_vertex_joint_binding[vertex_buffer_index].indices[3] = joint_binding_buffer_data[vertex_buffer_index].m_Index3;
 
             float inv_total_weight = joint_binding_buffer_data[vertex_buffer_index].m_Weight0 +
                                      joint_binding_buffer_data[vertex_buffer_index].m_Weight1 +
@@ -1313,7 +1315,7 @@ void RenderResource::UpdateVertexBuffer(RHI* rhi,
 
             inv_total_weight = (inv_total_weight != 0.0) ? 1 / inv_total_weight : 1.0;
 
-            mesh_vertex_joint_binding[index_index].weights =
+            mesh_vertex_joint_binding[vertex_buffer_index].weights =
                 Vector4(joint_binding_buffer_data[vertex_buffer_index].m_Weight0 * inv_total_weight,
                         joint_binding_buffer_data[vertex_buffer_index].m_Weight1 * inv_total_weight,
                         joint_binding_buffer_data[vertex_buffer_index].m_Weight2 * inv_total_weight,
