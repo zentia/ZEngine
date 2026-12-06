@@ -40,6 +40,10 @@
 #endif
 
 #include "Runtime/Function/Render/Interface/Vulkan/VulkanRHI.h"
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include "renderdoc_app.h"
+#endif
 
 #include "Runtime/Function/Render/Interface/RHIFactory.h"
 #include "Runtime/Core/Base/Macro.h"
@@ -729,6 +733,38 @@ void VulkanRHI::ResetCommandPool()
 
 bool VulkanRHI::PrepareBeforePass(std::function<void()> passUpdateAfterRecreateSwapchain)
 {
+#if defined(__ANDROID__)
+    // In-process RenderDoc capture trigger. The GPU-debug layer is injected by
+    // Android's gpu_debug_layers mechanism; asking the layer for its API lets us
+    // capture one settled frame without a PC-side RenderDoc connection.
+    {
+        static RENDERDOC_API_1_6_0* s_rdoc = nullptr;
+        static bool s_checked = false;
+        if (!s_checked)
+        {
+            s_checked = true;
+            void* so = dlopen("libVkLayer_GLES_RenderDoc.so", RTLD_NOW | RTLD_NOLOAD);
+            if (so == nullptr) so = dlopen("libVkLayer_GLES_RenderDoc.so", RTLD_NOW);
+            if (so != nullptr)
+            {
+                auto getAPI = reinterpret_cast<pRENDERDOC_GetAPI>(dlsym(so, "RENDERDOC_GetAPI"));
+                if (getAPI != nullptr) getAPI(eRENDERDOC_API_Version_1_6_0, reinterpret_cast<void**>(&s_rdoc));
+                LOG_INFO(ZVulkan, "RenderDoc in-process API: {}", s_rdoc != nullptr ? "available" : "unavailable");
+            }
+            else
+            {
+                LOG_INFO(ZVulkan, "RenderDoc in-process API: layer not loaded");
+            }
+        }
+        static uint32_t s_frame = 0;
+        if (s_rdoc != nullptr && ++s_frame == 120)
+        {
+            s_rdoc->TriggerCapture();
+            LOG_INFO(ZVulkan, "RenderDoc TriggerCapture at frame 120");
+        }
+    }
+#endif
+
     // One-shot boot diagnostic: on a black screen we need to know whether this
     // frame is being skipped because the RHI came up headless (no surface /
     // swapchain / present queue) or because acquire kept reporting OUT_OF_DATE.
