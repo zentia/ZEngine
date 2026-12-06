@@ -69,7 +69,7 @@ SkeletonData* AnimationLoader::LoadSkeletonData(eastl::string skeleton_data_url)
     return GET_SYSTEM(AssetManager)->loadAsset<SkeletonData>(skeleton_data_url);
 }
 
-PPtr<AnimSkelMap> AnimationLoader::LoadAnimSkelMap(eastl::string anim_skel_map_url)
+AnimSkelMap* AnimationLoader::LoadAnimSkelMap(eastl::string anim_skel_map_url)
 {
     return GET_SYSTEM(AssetManager)->loadAsset<AnimSkelMap>(anim_skel_map_url);
 }

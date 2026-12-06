@@ -14,7 +14,7 @@ class AnimationSystem
 private:
     static std::map<eastl::string, SkeletonData*> m_SkeletonDefinitionCache;
     static std::map<eastl::string, std::shared_ptr<AnimationClip>> m_AnimationDataCache;
-    static std::map<eastl::string, PPtr<AnimSkelMap>> m_AnimationSkeletonMapCache;
+    static std::map<eastl::string, AnimSkelMap*> m_AnimationSkeletonMapCache;
     static std::map<eastl::string, BoneBlendMask*> m_SkeletonMaskCache;
 
     // ---- single-lookup cache accessors (P0.2) -------------------------------
@@ -26,7 +26,7 @@ private:
     // `TryLoad*` -- cache a failed load so a missing asset is not re-loaded
     // every frame.
     static const AnimationClip* FindOrLoadClip(const eastl::string& file_path);
-    static const PPtr<AnimSkelMap>& FindOrLoadSkelMap(const eastl::string& file_path);
+    static AnimSkelMap* FindOrLoadSkelMap(const eastl::string& file_path);
     static BoneBlendMask* FindOrLoadMask(const eastl::string& file_path);
     static SkeletonData* FindOrLoadSkeleton(const eastl::string& file_path);
 

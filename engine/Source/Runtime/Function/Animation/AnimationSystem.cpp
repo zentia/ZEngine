@@ -11,7 +11,7 @@
 
 std::map<eastl::string, SkeletonData*> AnimationSystem::m_SkeletonDefinitionCache;
 std::map<eastl::string, std::shared_ptr<AnimationClip>> AnimationSystem::m_AnimationDataCache;
-std::map<eastl::string, PPtr<AnimSkelMap>> AnimationSystem::m_AnimationSkeletonMapCache;
+std::map<eastl::string, AnimSkelMap*> AnimationSystem::m_AnimationSkeletonMapCache;
 std::map<eastl::string, BoneBlendMask*> AnimationSystem::m_SkeletonMaskCache;
 
 // ---- single-lookup cache accessors (P0.2) ----------------------------------
@@ -44,7 +44,7 @@ const AnimationClip* AnimationSystem::FindOrLoadClip(const eastl::string& file_p
     return found->second.get();
 }
 
-const PPtr<AnimSkelMap>& AnimationSystem::FindOrLoadSkelMap(const eastl::string& file_path)
+AnimSkelMap* AnimationSystem::FindOrLoadSkelMap(const eastl::string& file_path)
 {
     auto found = m_AnimationSkeletonMapCache.find(file_path);
     if (found == m_AnimationSkeletonMapCache.end())

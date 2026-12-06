@@ -34,7 +34,7 @@ class BlendStateWithClipData
 public:
     int clip_count {0};
     std::vector<const AnimationClip*> blend_clip;
-    std::vector<PPtr<AnimSkelMap>> blend_anim_skel_map;
+    std::vector<const AnimSkelMap*> blend_anim_skel_map;
     std::vector<BoneBlendWeight> blend_weight;
     std::vector<float> blend_ratio;
 };

@@ -15,6 +15,6 @@ class AnimationLoader
 public:
     std::shared_ptr<AnimationClip> LoadAnimationClipData(eastl::string animation_clip_url);
     SkeletonData* LoadSkeletonData(eastl::string skeleton_data_url);
-    PPtr<AnimSkelMap> LoadAnimSkelMap(eastl::string anim_skel_map_url);
+    AnimSkelMap* LoadAnimSkelMap(eastl::string anim_skel_map_url);
     BoneBlendMask* LoadSkeletonMask(eastl::string skeleton_mask_file_url);
 };
