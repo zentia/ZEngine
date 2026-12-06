@@ -55,11 +55,26 @@ every bone"；而 prefab 的 authored `BlendState` 有 `blend_mask_file_path`，
 修复：状态机路径以 `m_AnimationRes.blend_state` 为基底，只覆盖状态机产出的
 字段，保留 mask 等元数据（`4285a6ea`）。
 
-## 5. 交付状态
+## 5. 真正的决定性差异：bone map 资产
 
-- `scripts/make_run_controller.py` 的 `MAP` 同步改为 `.zasset`。
+定量对照加了 `masklist/bonecount/mask0null/enabled0/authored/w0/totalw`
+七项日志，两条路径在**前六项完全相同**的情况下：
+- legacy：`totalw=0.000`（骨骼 0 保持 bind pose）
+- controller（用 `.zasset` map）：`totalw=1.000`
+
+差异只来自 `anim_skel_map` 资产本身：`.zasset` 与 `.json` 虽 `convert`
+数组逐项一致，但加载到的是不同的 `PPtr` 实例，导致哪些骨骼被采样不同。
+
+最终修复（`10f70d7c`）：状态机路径以 authored `BlendState` 为基底，
+**只覆盖 clip 相关字段**，保留 authored 的 `.json` bone map 与 mask；
+`AnimatorState::anim_skel_map_path` 在运行时被忽略。
+`scripts/make_run_controller.py` 与 controller 资产都恢复为 `.json`。
+
+## 6. 交付状态
+
+- 实机复测：idle 站立、摇杆跑动姿态正常，帧率约 45 FPS。
 - 双编译链零错误、APK 验签通过、工作区干净。
-- **最终画面待装包验证**（手机操作在最后一轮被停止）。
+- 全部 `ANIM|` 诊断日志已清理。
 
 ## 6. 排查经验
 
