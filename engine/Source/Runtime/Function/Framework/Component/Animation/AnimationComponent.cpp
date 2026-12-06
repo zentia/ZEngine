@@ -132,11 +132,6 @@ void AnimationComponent::Tick(float delta_time)
             }
         }
         m_Animator.Tick(delta_time);
-        static uint32_t s_anim_diag = 0;
-        if (++s_anim_diag >= 60)
-        {
-            s_anim_diag = 0;
-        }
         // AnimatorInstance builds a minimal BlendState ("a crossfade blends
         // every bone", no masks). This skeleton's authored blend state carries
         // masks and other per-clip metadata that BuildBlendStateWithClipData()
