@@ -91,6 +91,22 @@ def main():
         n=nodes[i]; m=trs(n.get("rotation",[0,0,0,1]),n.get("translation",[0,0,0]),n.get("scale",[1,1,1]))
         return gb(parent[i])@m if i in parent else m
     G0={i:gb(i) for i in range(len(nodes))}
+    # ZEngine's EnsureTopologicalOrder() Kahn-reorders and renumbers bones.
+    # Reproduce that exact order so every emitted index matches runtime slots.
+    pslot=[jidx.get(parent.get(j,-1),-1) for j in joints]
+    order=[s for s in range(len(joints)) if pslot[s]<0]
+    cur=0
+    while cur<len(order):
+        p=order[cur]
+        order.extend(s for s in range(len(joints)) if pslot[s]==p)
+        cur+=1
+    old_joints=list(joints)
+    remap={old:new for new,old in enumerate([old_joints[s] for s in order])}
+    joints[:]=[old_joints[s] for s in order]
+    jidx={j:i for i,j in enumerate(joints)}
+    pslot=[jidx.get(parent.get(j,-1),-1) for j in joints]
+    # glTF JOINTS_0 values index old_joints; map them to the new bone slots.
+    slot_remap={s:new for new,s in enumerate(order)}
     # ---- skeleton ----
     # glTF's skin inverseBindMatrices are expressed relative to the skin's
     # skeleton root, which can differ from the node hierarchy by a constant
@@ -98,10 +114,15 @@ def main():
     # binding_pose from IBM itself; otherwise skinning matrices disagree and
     # the mesh explodes.
     ibm=[np.array(v).reshape(4,4).T for v in acc(g,bins,skin["inverseBindMatrices"])] if skin.get("inverseBindMatrices") is not None else None
-    # Keep the skeleton in the asset's native space: skinning matrices are
-    # (object_matrix * inverse_bind), both in that space, so the product is
-    # unaffected by scaling the vertices. Only mesh positions get SCALE.
-    Z={j:np.linalg.inv(ibm[i]) if ibm is not None else G0[j] for i,j in enumerate(joints)}
+    # Work in a uniformly scaled (metre) skin space: scale the translation of
+    # both the bind matrices and the animation global matrices. The skin-root
+    # constant C maps node-hierarchy space to skin space, so it must be applied
+    # BEFORE scaling.
+    ibm0=[np.array(v).reshape(4,4).T for v in acc(g,bins,skin["inverseBindMatrices"])] if skin.get("inverseBindMatrices") is not None else None
+    C=np.linalg.inv(ibm0[0])@np.linalg.inv(G0[old_joints[0]]) if ibm0 is not None else np.eye(4)
+    def st(m):
+        m=m.copy(); m[:3,3]*=SCALE; return m
+    Z={j:st(C@G0[j]) for j in joints}
     def m2q(m):
         r=m[:3,:3]
         t=r[0,0]+r[1,1]+r[2,2]
@@ -153,7 +174,7 @@ def main():
             # m_Transforms[0] is a leading identity, so joint j's matrix is
             # at index j+1 (the original asset's bind indices run 3..58 for
             # bones 0..57).
-            b[f"index{k}"]=int(J[i][k])+1 if W[i][k]>0 else 0
+            b[f"index{k}"]=slot_remap[int(J[i][k])]+1 if W[i][k]>0 else 0
             b[f"weight{k}"]=round(W[i][k],6) if W[i][k]>0 else 0.0
         bind.append(b)
     json.dump({"vertex_buffer":vb,"index_buffer":IDX,"bind":bind},
@@ -189,7 +210,7 @@ def main():
         outs=[{"name":nm,"position_keys":[],"rotation_keys":[],"scaling_keys":[]} for nm in names]
         for f in range(frames):
             t=t0+(t1-t0)*f/frames
-            Zt={j:ganim(j,t) for j in joints}
+            Zt={j:st(C@ganim(j,t)) for j in joints}
             for i,j in enumerate(joints):
                 pi=jidx.get(parent.get(j,-1),-1)
                 base=Zt[joints[pi]] if pi>=0 else np.eye(4)
