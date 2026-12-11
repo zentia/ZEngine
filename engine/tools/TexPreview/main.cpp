@@ -43,6 +43,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     desc.Width  = 1024.0f;
     desc.Height = 768.0f;
     desc.Font   = ZSlate::Win32::ESystemFont::Sans;
+    desc.AcceptFileDrops = true;
     // Window-class icons. Without them the title bar, Alt-Tab and the taskbar
     // show the system default even though the .rc that z_embed_app_icon() (see
     // CMakeLists.txt) attaches already gave Explorer an icon. IDI_ICON1 is only
@@ -59,13 +60,24 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     // Give TexPreviewWindow access to the D3D11 device so it can create GPU
     // textures. Available only after Initialize() has brought the backend up.
     window->SetD3D11Device(app.GetDevice(), app.GetContext());
+    window->SetDialogOwner(app.GetHwnd());
     app.SetRootContent(window);
 
-    // Set keyboard focus on left-click so ProcessChar can deliver to OnKeyChar.
-    app.OnFrame = [&app, window]
+    app.OnDropFile = [window](const std::string& path)
     {
-        if (app.IsMouseDown(0))
-            app.GetInputRouter().SetKeyboardFocusWidget(window.get());
+        window->SetTexture(std::filesystem::path(path));
+        return true;
+    };
+
+    // SlateInputRouter::SetKeyboardFocusWidget is a stub: it clears m_Focused
+    // rather than storing a raw pointer. Only the left-button-down edge in
+    // ProcessMouse can set focus, and an OnFrame callback calling that stub
+    // clears it again on the very next frame. Deliver WM_CHAR to the widget
+    // directly so the shortcuts work without any focus dance.
+    app.OnChar = [window](unsigned codepoint)
+    {
+        window->OnKeyChar(codepoint);
+        return true;
     };
 
     return app.Run();

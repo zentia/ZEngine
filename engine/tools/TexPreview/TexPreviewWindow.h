@@ -55,6 +55,7 @@ public:
     // Must be called before first paint to set the D3D11 device for GPU textures.
     void SetD3D11Device(ID3D11Device* device, ID3D11DeviceContext* ctx)
     { m_D3DDevice = device; m_D3DContext = ctx; }
+    void SetDialogOwner(HWND hwnd) { m_DialogOwner = hwnd; }
 #endif
 
 private:
@@ -87,6 +88,7 @@ private:
     ID3D11DeviceContext* m_D3DContext {nullptr};
     ID3D11ShaderResourceView* m_TextureSRV {nullptr};
     ID3D11Texture2D*           m_TextureTex {nullptr};
+    HWND                      m_DialogOwner {nullptr};
 #endif
     void* m_TextureId {nullptr};  // opaque handle for ISlateRenderer::DrawTexturedQuad
     bool m_NeedsTextureCreate {true};
