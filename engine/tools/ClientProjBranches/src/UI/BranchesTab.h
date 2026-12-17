@@ -47,6 +47,7 @@ private:
     void OnRefresh();
     void OnOpenExplorer();
     void OnOpenWorkspaceInIde(const std::string& ide);
+    void OpenIdeFor(const std::string& ide, const std::string& path, const std::string& label);
     void OnOpenEngine();
     void OnSvnUpdate();
     void OnSvnLog();
@@ -483,8 +484,14 @@ inline void BranchesTab::OnOpenExplorer() {
 inline void BranchesTab::OnOpenWorkspaceInIde(const std::string& ide) {
     const auto* row = SelectedRow();
     if (!row) { m_StatusLabel->Text = "Select a workspace first"; return; }
-    Tools::OpenInIdeWith(ide, row->Root);
-    m_StatusLabel->Text = "Opening workspace in " + IdeSettings::CanonicalName(ide) + ": " + row->Root;
+    OpenIdeFor(ide, row->Root, "workspace");
+}
+
+inline void BranchesTab::OpenIdeFor(const std::string& ide, const std::string& path,
+                                    const std::string& label) {
+    if (path.empty()) { m_StatusLabel->Text = "No " + label + " path to open"; return; }
+    Tools::OpenInIdeWith(ide, path);
+    m_StatusLabel->Text = "Opening " + label + " in " + IdeSettings::CanonicalName(ide) + ": " + path;
 }
 
 inline void BranchesTab::OnOpenEngine() {
@@ -604,9 +611,13 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     HWND hWnd = GetActiveWindow();
     // SVN and Git actions in one menu, each targeting the right half of the row.
     std::vector<std::pair<std::string, int>> items = {
-        {"Open in VS Code",            41},
-        {"Open in Cursor",             40},
-        {"-",                          0},
+        {"Open WorkSpace In Cursor",  40},
+        {"Open WorkSpace In VSCode", 41},
+        {"Open Project In Cursor",   42},
+        {"Open Project In VSCode",   43},
+        {"Open Engine In Cursor",    44},
+        {"Open Engine In VSCode",    45},
+        {"-",                         0},
         {"SVN Update",            4},
         {"SVN Update to Revision...", 20},
         {"SVN Commit",           21},
@@ -641,13 +652,17 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     const std::string project = item.ProjectPath.empty() ? item.Root : item.ProjectPath;
 
     switch (cmd) {
-    case 40: // Cursor — always the workspace root
-        Tools::OpenInIdeWith("cursor", item.Root);
-        m_StatusLabel->Text = "Opening workspace in Cursor: " + item.Root;
+    case 40: OpenIdeFor("cursor", item.Root,    "workspace"); break;
+    case 41: OpenIdeFor("vscode", item.Root,    "workspace"); break;
+    case 42: OpenIdeFor("cursor", project,      "project");   break;
+    case 43: OpenIdeFor("vscode", project,      "project");   break;
+    case 44:
+        if (item.EnginePath.empty()) { m_StatusLabel->Text = "No unity-engine-source in " + item.Root; break; }
+        OpenIdeFor("cursor", item.EnginePath, "engine");
         break;
-    case 41: // VS Code — always the workspace root
-        Tools::OpenInIdeWith("vscode", item.Root);
-        m_StatusLabel->Text = "Opening workspace in VS Code: " + item.Root;
+    case 45:
+        if (item.EnginePath.empty()) { m_StatusLabel->Text = "No unity-engine-source in " + item.Root; break; }
+        OpenIdeFor("vscode", item.EnginePath, "engine");
         break;
     case 13: // Open DataBin
         if (Tools::OpenDataBin(project))
