@@ -3,8 +3,9 @@
 // IdeSettings — port of ClientProjBranches.CSharp/Services/IdeSettings.cs
 //
 // %USERPROFILE%\.client_proj_branches\ide_preference.json holds a bare JSON
-// string: "CodeBuddy" or "Cursor". Older C++ builds wrote {"ide": "..."};
-// both shapes are accepted on load, the C# shape is what gets written.
+// string: "VSCode" or "Cursor". Older C++ builds wrote {"ide": "..."} and
+// used "CodeBuddy" as the VS Code-flavoured option; both are accepted on load
+// and map to "vscode". The C# bare-string shape is what gets written.
 // ============================================================================
 #include <string>
 #include <algorithm>
@@ -23,18 +24,19 @@ inline std::string ToLower(std::string value)
     return value;
 }
 
-// Canonical internal value: "codebuddy" | "cursor"
+// Canonical internal value: "vscode" | "cursor"
 inline std::string Normalize(const std::string& raw)
 {
     const std::string lower = ToLower(raw);
     if (lower == "cursor") return "cursor";
-    return "codebuddy";
+    // "vscode", "vs code", "code", legacy "codebuddy", "vs" — all VS Code.
+    return "vscode";
 }
 
-// Display / on-disk value used by the C# build: "CodeBuddy" | "Cursor"
+// Display / on-disk value: "VSCode" | "Cursor"
 inline std::string CanonicalName(const std::string& internal)
 {
-    return Normalize(internal) == "cursor" ? "Cursor" : "CodeBuddy";
+    return Normalize(internal) == "cursor" ? "Cursor" : "VSCode";
 }
 
 inline std::string Load()
@@ -43,17 +45,17 @@ inline std::string Load()
     if (auto value = Json::LoadValueFromFile(Paths::IdePreference()))
     {
         if (value->IsString()) return Normalize(value->AsString());
-        if (value->IsObject()) return Normalize(Json::OptStringCI(value->AsObject(), "ide", "codebuddy"));
+        if (value->IsObject()) return Normalize(Json::OptStringCI(value->AsObject(), "ide", "vscode"));
     }
 
     // Legacy object shape.
     const Json::Object legacy = Json::LoadFromFile(Paths::IdePreference());
-    return Normalize(Json::OptStringCI(legacy, "ide", "codebuddy"));
+    return Normalize(Json::OptStringCI(legacy, "ide", "vscode"));
 }
 
 inline void Save(const std::string& ide)
 {
-    // Written exactly like the C# build: "CodeBuddy"
+    // Bare string, same shape as the C# build: "VSCode" / "Cursor".
     Json::SaveStringToFile(Paths::IdePreference(), CanonicalName(ide));
 }
 

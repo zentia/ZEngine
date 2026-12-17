@@ -53,11 +53,11 @@ inline void SettingsTab::BuildUI() {
     m_Root->AddSlot(SMkLbl("IDE Preference", 16.0f));
     m_Root->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(0, 4)));
     auto ideBox = std::make_shared<ZSlate::SHorizontalBox>();
-    ideBox->AddSlot(SMkBtn("CodeBuddy", [this]() { OnSelectIde("codebuddy"); }));
+    ideBox->AddSlot(SMkBtn("VS Code", [this]() { OnSelectIde("vscode"); }));
     ideBox->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(8, 1)));
     ideBox->AddSlot(SMkBtn("Cursor", [this]() { OnSelectIde("cursor"); }));
     m_Root->AddSlot(ideBox);
-    m_IdeStatus = SMkLbl("Current: " + IdeSettings::Load(), 13.0f);
+    m_IdeStatus = SMkLbl("Current: " + IdeSettings::CanonicalName(IdeSettings::Load()), 13.0f);
     m_IdeStatus->Color = ZSlate::UIColor(0.5f, 0.55f, 0.65f, 1.0f);
     m_Root->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(0, 4)));
     m_Root->AddSlot(m_IdeStatus);

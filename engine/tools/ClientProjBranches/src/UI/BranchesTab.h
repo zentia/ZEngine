@@ -600,9 +600,11 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     HWND hWnd = GetActiveWindow();
     // SVN and Git actions in one menu, each targeting the right half of the row.
     std::vector<std::pair<std::string, int>> items = {
-        {"Open Workspace",        1},
-        {"Open Workspace in IDE", 29},
-        {"Open Project",          3},
+        {"Open Workspace",               1},
+        {"Open Workspace in IDE",       29},
+        {"Open Workspace in Cursor",    40},
+        {"Open Workspace in VS Code",   41},
+        {"Open Project",                 3},
         {"Open Engine Folder",   26},
         {"Open Project in IDE",  27},
         {"Open Engine in IDE",   28},
@@ -625,9 +627,7 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
         {"UGit Log",             35},
         {"Open in UGit",         36},
         {"-",                     0},
-        {"Open GameCore",        12},
         {"Open DataBin",         13},
-        {"Open Program",         14},
         {"Open Unity",           10},
         {"Open PerfTools",       15},
         {"Kill Unity",           11},
@@ -650,6 +650,14 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
         Tools::OpenInIde(item.Root);
         m_StatusLabel->Text = "Opening workspace in IDE: " + item.Root;
         break;
+    case 40: // Explicit Cursor — does not change the IDE preference
+        Tools::OpenInIdeWith("cursor", item.Root);
+        m_StatusLabel->Text = "Opening workspace in Cursor: " + item.Root;
+        break;
+    case 41: // Explicit VS Code — does not change the IDE preference
+        Tools::OpenInIdeWith("vscode", item.Root);
+        m_StatusLabel->Text = "Opening workspace in VS Code: " + item.Root;
+        break;
     case 3: // Open project (Client_proj)
         OpenFolderWithStatus(project, "Opened");
         break;
@@ -667,23 +675,11 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
             m_StatusLabel->Text = "Opening in IDE: " + item.EnginePath;
         } else m_StatusLabel->Text = "No unity-engine-source in " + item.Root;
         break;
-    case 12: // Open GameCore
-        if (Tools::OpenGameCoreSolution(project))
-            m_StatusLabel->Text = "Opening GameCore.sln: " + project;
-        else
-            m_StatusLabel->Text = "GameCore.sln not found under: " + project;
-        break;
     case 13: // Open DataBin
         if (Tools::OpenDataBin(project))
             m_StatusLabel->Text = "Opening DataBin tool: " + project;
         else
             m_StatusLabel->Text = "DataTableConvGUI.exe not found under: " + project;
-        break;
-    case 14: // Open Program
-        if (Tools::OpenProgramSolution(project))
-            m_StatusLabel->Text = "Opening Project.sln: " + project;
-        else
-            m_StatusLabel->Text = "Project.sln not found under: " + project;
         break;
     case 10: // Open Unity
         if (Tools::OpenUnityLauncher(project))

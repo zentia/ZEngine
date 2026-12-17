@@ -93,7 +93,8 @@ inline std::string ResolveUgit() {
     return ResolveOnPath("ugit.bat");
 }
 
-inline std::string ResolveCodeBuddy() {
+// VS Code (the real Code.exe, not the CodeBuddy CN fork).
+inline std::string ResolveVSCode() {
     // UCRT on this machine (10.0.26100.9711) treats a null required_size as an
     // invalid parameter: getenv_s(nullptr, ...) raises
     // FAST_FAIL_INVALID_ARG (0xc0000409/5) via invoke_watson. Always pass
@@ -102,11 +103,17 @@ inline std::string ResolveCodeBuddy() {
     if (getenv_s(&len, localAppData, sizeof(localAppData), "LOCALAPPDATA") != 0)
         localAppData[0] = 0;
     std::string local(localAppData);
-    for (auto s : {local + "\\Programs\\CodeBuddy CN\\bin\\buddycn.cmd",
-                   local + "\\Programs\\CodeBuddy\\bin\\buddy.cmd"}) {
+    const std::vector<std::string> candidates = {
+        local + "\\Programs\\Microsoft VS Code\\Code.exe",
+        "C:\\Program Files\\Microsoft VS Code\\Code.exe",
+        "C:\\Program Files (x86)\\Microsoft VS Code\\Code.exe",
+    };
+    for (const auto& s : candidates) {
         if (fs::exists(s)) return s;
     }
-    return ResolveOnPath("buddycn.cmd");
+    auto onPath = ResolveOnPath("Code.exe");
+    if (!onPath.empty()) return onPath;
+    return ResolveOnPath("code.cmd");
 }
 
 inline std::string ResolveTortoiseProc() {
@@ -148,7 +155,7 @@ inline void OpenUrl(const std::string& url) {
 }
 
 inline std::string ResolveCursor() {
-    // Same UCRT invalid-parameter rule as ResolveCodeBuddy().
+    // Same UCRT invalid-parameter rule as ResolveVSCode().
     char localAppData[32768]; size_t len;
     if (getenv_s(&len, localAppData, sizeof(localAppData), "LOCALAPPDATA") != 0)
         localAppData[0] = 0;
@@ -160,41 +167,37 @@ inline std::string ResolveCursor() {
     return ResolveOnPath("Cursor.exe");
 }
 
-inline void OpenInIde(const std::string& folderPath) {
-    // Single source of truth for the preference (C#-compatible storage).
-    const std::string ide = IdeSettings::Load();
+// Open a folder in a *specific* IDE ("cursor" or "vscode"). The optional IDE
+// preference only decides the default; callers can pass an explicit one so
+// both IDEs stay reachable without changing the preference first.
+inline bool OpenInIdeWith(const std::string& ide, const std::string& folderPath) {
+    if (folderPath.empty()) return false;
+    const bool cursor = IdeSettings::Normalize(ide) == "cursor";
 
-    if (ide == "cursor") {
-        auto cursor = ResolveCursor();
-        if (!cursor.empty()) {
-            ShellExecuteA(nullptr, "open", cursor.c_str(),
-                         ("\"" + folderPath + "\"").c_str(), nullptr, SW_SHOW);
-            return;
-        }
-        // Cursor not installed — fall through to the other IDE.
-        auto fallback = ResolveCodeBuddy();
-        if (!fallback.empty()) {
-            ShellExecuteA(nullptr, "open", fallback.c_str(),
-                         ("\"" + folderPath + "\"").c_str(), nullptr, SW_SHOW);
-            return;
-        }
-    } else {
-        auto codebuddy = ResolveCodeBuddy();
-        if (!codebuddy.empty()) {
-            ShellExecuteA(nullptr, "open", codebuddy.c_str(),
-                         ("\"" + folderPath + "\"").c_str(), nullptr, SW_SHOW);
-            return;
-        }
-        auto fallback = ResolveCursor();
-        if (!fallback.empty()) {
-            ShellExecuteA(nullptr, "open", fallback.c_str(),
-                         ("\"" + folderPath + "\"").c_str(), nullptr, SW_SHOW);
-            return;
-        }
-    }
+    auto launch = [&folderPath](const std::string& exe) -> bool {
+        if (exe.empty()) return false;
+        HINSTANCE result = ShellExecuteA(nullptr, "open", exe.c_str(),
+                                         ("\"" + folderPath + "\"").c_str(),
+                                         nullptr, SW_SHOW);
+        if (reinterpret_cast<INT_PTR>(result) > 32) return true;
+        LastShellError() = static_cast<int>(reinterpret_cast<INT_PTR>(result));
+        return false;
+    };
+
+    LastShellError() = 0;
+    const std::string primary  = cursor ? ResolveCursor() : ResolveVSCode();
+    const std::string fallback = cursor ? ResolveVSCode() : ResolveCursor();
+    if (launch(primary))  return true;
+    if (launch(fallback)) return true;   // chosen IDE missing — use the other
 
     // Neither IDE installed: at least show the folder.
     OpenExplorer(folderPath);
+    return false;
+}
+
+inline bool OpenInIde(const std::string& folderPath) {
+    // Single source of truth for the preference (C#-compatible storage).
+    return OpenInIdeWith(IdeSettings::Load(), folderPath);
 }
 
 inline void OpenPowerShellConsole(const std::string& workingDir, const std::string& command, const std::string& title) {
@@ -296,15 +299,8 @@ inline bool LaunchInWorkingCopy(const std::string& workingCopy, const std::strin
     return LaunchFile((fs::path(workingCopy) / relative).string());
 }
 
-// <wc>\GameCore\Build\build_win\GameCore.sln
-inline bool OpenGameCoreSolution(const std::string& workingCopy) {
-    return LaunchInWorkingCopy(workingCopy, "GameCore/Build/build_win/GameCore.sln");
-}
-
-// <wc>\Program\Project.sln
-inline bool OpenProgramSolution(const std::string& workingCopy) {
-    return LaunchInWorkingCopy(workingCopy, "Program/Project.sln");
-}
+// Visual Studio solution launchers were removed: the user works with Cursor
+// and VS Code only.
 
 // <wc>\Tools\ProtobufDatabin\Tools\DataTableConvGUI.exe
 inline bool OpenDataBin(const std::string& workingCopy) {
