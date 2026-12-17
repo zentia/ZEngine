@@ -645,6 +645,7 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
         {"Git Log",              34},
         {"UGit Log",             35},
         {"Open in UGit",         36},
+        {"Open in Explorer",     49},
         {"-",                     0},
         {"Open DataBin",         13},
         {"Open Unity",           10},
@@ -766,6 +767,9 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     case 34: RunGitCommand(item, "log --oneline --decorate -20"); break;
     case 35: OpenUgit(item, "show-repo-log");            break;
     case 36: OpenUgit(item, "open");                     break;
+    case 49: // Explorer on the engine repo (same target as UGit), fallback to the workspace root
+        OpenFolderWithStatus(item.EnginePath.empty() ? item.Root : item.EnginePath, "Opened");
+        break;
     case 6:  // Copy workspace path
         CopyTextToClipboard(item.Root);
         m_StatusLabel->Text = "Copied: " + item.Root;
