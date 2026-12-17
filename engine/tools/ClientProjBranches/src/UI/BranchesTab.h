@@ -532,9 +532,19 @@ inline void BranchesTab::OpenUgit(const WorkspaceProbe::Row& row, const std::str
     const std::string ugit = Tools::ResolveUgit();
     if (ugit.empty()) { m_StatusLabel->Text = "UGit not found"; return; }
     if (row.EnginePath.empty()) { m_StatusLabel->Text = "No unity-engine-source in " + row.Root; return; }
-    const std::string args = "/c \"" + ugit + "\" " + verb + " \"" + row.EnginePath + "\"";
-    ShellExecuteA(nullptr, "open", "cmd.exe", args.c_str(), nullptr, SW_SHOW);
-    m_StatusLabel->Text = "UGit " + verb + ": " + row.EnginePath;
+
+    // Let the .bat file association start cmd. Do NOT hand-build
+    // "cmd.exe /c \"<bat>\" <verb> \"<path>\"" — with more than two quotes
+    // cmd strips the first and last quote (/C rule 2), turning the command
+    // into '...ugit.bat" open "...', which fails as "not recognized".
+    const std::string params = verb + " \"" + row.EnginePath + "\"";
+    HINSTANCE result = ShellExecuteA(nullptr, "open", ugit.c_str(), params.c_str(),
+                                     nullptr, SW_SHOW);
+    if (reinterpret_cast<INT_PTR>(result) > 32)
+        m_StatusLabel->Text = "UGit " + verb + ": " + row.EnginePath;
+    else
+        m_StatusLabel->Text = "UGit " + verb + " failed (ShellExecute error "
+                            + std::to_string(reinterpret_cast<INT_PTR>(result)) + ")";
 }
 
 inline void BranchesTab::OnGitLog() {
