@@ -628,6 +628,10 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
         {"Open Engine In Cursor",    44},
         {"Open Engine In VSCode",    45},
         {"-",                         0},
+        {"Open WorkSpace In Explorer", 49},
+        {"Open Project In Explorer",   50},
+        {"Open Engine In Explorer",    51},
+        {"-",                         0},
         {"SVN Update",            4},
         {"SVN Update to Revision...", 20},
         {"SVN Commit",           21},
@@ -645,7 +649,6 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
         {"Git Log",              34},
         {"UGit Log",             35},
         {"Open in UGit",         36},
-        {"Open in Explorer",     49},
         {"-",                     0},
         {"Open DataBin",         13},
         {"Open Unity",           10},
@@ -767,8 +770,11 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     case 34: RunGitCommand(item, "log --oneline --decorate -20"); break;
     case 35: OpenUgit(item, "show-repo-log");            break;
     case 36: OpenUgit(item, "open");                     break;
-    case 49: // Explorer on the engine repo (same target as UGit), fallback to the workspace root
-        OpenFolderWithStatus(item.EnginePath.empty() ? item.Root : item.EnginePath, "Opened");
+    case 49: OpenFolderWithStatus(item.Root, "Opened workspace"); break;
+    case 50: OpenFolderWithStatus(project,   "Opened project");   break;
+    case 51: // Explorer on the engine repo (same target as UGit)
+        if (item.EnginePath.empty()) { m_StatusLabel->Text = "No unity-engine-source in " + item.Root; break; }
+        OpenFolderWithStatus(item.EnginePath, "Opened engine");
         break;
     case 6:  // Copy workspace path
         CopyTextToClipboard(item.Root);
