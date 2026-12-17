@@ -59,6 +59,7 @@ target_link_libraries(ClientProjBranches PRIVATE
     dxgi
     d3dcompiler
     ole32
+    advapi32
     user32
     gdi32
     comdlg32

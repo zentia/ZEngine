@@ -13,6 +13,37 @@ namespace fs = std::filesystem;
 
 namespace ClientProj { namespace Tools {
 
+// ---- Integrity-level diagnostics -------------------------------------------
+// A Low Mandatory Level label on the exe (or an inherited one from a parent
+// directory) makes Windows launch this process with a low-integrity token.
+// UIPI then blocks DDE/COM requests to the desktop's Explorer (normally
+// medium/high integrity): every ShellExecute/SHOpenFolderAndSelectItems call
+// returns ERROR_ACCESS_DENIED (5 / 0x80070005), and an explorer.exe child
+// started from here fails DLL initialisation with 0xc0000142.
+inline bool IsLowIntegrity() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD needed = 0;
+    GetTokenInformation(token, TokenIntegrityLevel, nullptr, 0, &needed);
+    bool low = false;
+    if (needed) {
+        std::vector<unsigned char> buffer(needed);
+        DWORD written = 0;
+        if (GetTokenInformation(token, TokenIntegrityLevel, buffer.data(), needed, &written)) {
+            auto* label = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(buffer.data());
+            if (label->Label.Sid) {
+                DWORD rid = *GetSidSubAuthority(label->Label.Sid, 0);
+                low = rid < SECURITY_MANDATORY_MEDIUM_RID;
+            }
+        }
+    }
+    CloseHandle(token);
+    return low;
+}
+
+// Last ShellExecute error code, for a truthful status-bar message.
+inline int& LastShellError() { static int code = 0; return code; }
+
 // Resolve an exe on PATH
 inline std::string ResolveOnPath(const std::string& exeName) {
     char pathEnv[32768]; size_t len;
@@ -97,11 +128,14 @@ inline std::string ResolveTortoiseProc() {
 inline bool OpenExplorer(const std::string& path) {
     if (path.empty()) return false;
 
+    LastShellError() = 0;
     auto tryVerb = [&path](const char* verb) -> bool {
         HINSTANCE result = ShellExecuteA(nullptr, verb, path.c_str(),
                                          nullptr, nullptr, SW_SHOWNORMAL);
         // ShellExecute returns an error code <= 32 in the HINSTANCE on failure.
-        return reinterpret_cast<INT_PTR>(result) > 32;
+        if (reinterpret_cast<INT_PTR>(result) > 32) return true;
+        LastShellError() = static_cast<int>(reinterpret_cast<INT_PTR>(result));
+        return false;
     };
 
     if (tryVerb("open"))    return true;

@@ -136,6 +136,15 @@ namespace {
         std::string cmd = "start cmd.exe /K \"cd /d " + path + "\"";
         system(cmd.c_str());
     }
+
+    // A low-integrity token (from a Low Mandatory Level label on the exe or an
+    // inherited one from a parent directory) cannot talk to the desktop's
+    // Explorer through DDE/COM. Surface that fact instead of silently failing.
+    inline std::string BTopHint() {
+        if (Tools::IsLowIntegrity())
+            return "WARNING: low-integrity process (Low Mandatory Level label) — Explorer/IDE integration blocked by UIPI";
+        return "One row = one OSGame workspace. Right-click for SVN/Git actions.";
+    }
 } // namespace
 
 // --- BranchesTab implementation ---
@@ -201,7 +210,7 @@ inline void BranchesTab::BuildUI() {
     topBar->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(16, 1)));
 
     auto hint = std::make_shared<ZSlate::STextBlock>();
-    hint->Text = "One row = one OSGame workspace. Right-click for SVN/Git actions.";
+    hint->Text = BTopHint();
     hint->FontSize = 13.0f;
     hint->Color = ZSlate::UIColor(0.55f, 0.60f, 0.70f, 1.0f);
     topBar->AddSlot(hint);
@@ -308,7 +317,7 @@ inline void BranchesTab::DoRebuild() {
     topBar->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(16, 1)));
 
     auto hint = std::make_shared<ZSlate::STextBlock>();
-    hint->Text = "One row = one OSGame workspace. Right-click for SVN/Git actions.";
+    hint->Text = BTopHint();
     hint->FontSize = 13.0f;
     hint->Color = ZSlate::UIColor(0.45f, 0.5f, 0.6f, 1.0f);
     topBar->AddSlot(hint);
@@ -411,8 +420,13 @@ inline std::string BranchesTab::SelectedProject() const {
 }
 
 inline void BranchesTab::OpenFolderWithStatus(const std::string& path, const std::string& label) {
-    if (Tools::OpenExplorer(path)) m_StatusLabel->Text = label + ": " + path;
-    else m_StatusLabel->Text = "Explorer failed to open: " + path;
+    if (Tools::OpenExplorer(path)) { m_StatusLabel->Text = label + ": " + path; return; }
+
+    std::string message = "Explorer failed (ShellExecute error "
+                        + std::to_string(Tools::LastShellError()) + "): " + path;
+    if (Tools::IsLowIntegrity())
+        message += " — low-integrity process: Low Mandatory Level label on the exe / parent dir";
+    m_StatusLabel->Text = message;
 }
 
 inline void BranchesTab::TogglePathManager() {
