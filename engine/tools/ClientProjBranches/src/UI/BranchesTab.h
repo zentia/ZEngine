@@ -46,7 +46,7 @@ private:
     void OnFilterChanged(const std::string& text);
     void OnRefresh();
     void OnOpenExplorer();
-    void OnOpenIde();
+    void OnOpenWorkspaceInIde(const std::string& ide);
     void OnOpenEngine();
     void OnSvnUpdate();
     void OnSvnLog();
@@ -226,7 +226,8 @@ inline void BranchesTab::BuildUI() {
     toolbar->AddSlot(BMakeBtnPrimary("Refresh", [this]() { OnRefresh(); }));
     toolbar->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(6, 1)));
     addBtn("Explorer",     [this]() { OnOpenExplorer(); });
-    addBtn("IDE",          [this]() { OnOpenIde(); });
+    addBtn("VS Code",      [this]() { OnOpenWorkspaceInIde("vscode"); });
+    addBtn("Cursor",       [this]() { OnOpenWorkspaceInIde("cursor"); });
     addBtn("Engine",       [this]() { OnOpenEngine(); });
     addBtn("SVN Update",   [this]() { OnSvnUpdate(); });
     addBtn("SVN Log",      [this]() { OnSvnLog(); });
@@ -332,7 +333,8 @@ inline void BranchesTab::DoRebuild() {
     toolbar->AddSlot(BMakeBtnPrimary("Refresh", [this]() { OnRefresh(); }));
     toolbar->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(6, 1)));
     addBtn("Explorer",     [this]() { OnOpenExplorer(); });
-    addBtn("IDE",          [this]() { OnOpenIde(); });
+    addBtn("VS Code",      [this]() { OnOpenWorkspaceInIde("vscode"); });
+    addBtn("Cursor",       [this]() { OnOpenWorkspaceInIde("cursor"); });
     addBtn("Engine",       [this]() { OnOpenEngine(); });
     addBtn("SVN Update",   [this]() { OnSvnUpdate(); });
     addBtn("SVN Log",      [this]() { OnSvnLog(); });
@@ -476,11 +478,13 @@ inline void BranchesTab::OnOpenExplorer() {
     OpenFolderWithStatus(path, "Opened");
 }
 
-inline void BranchesTab::OnOpenIde() {
-    const std::string path = SelectedProject();
-    if (path.empty()) { m_StatusLabel->Text = "Select a workspace first"; return; }
-    Tools::OpenInIde(path);
-    m_StatusLabel->Text = "Opening in IDE: " + path;
+// Both IDE buttons act on the workspace root; there is no per-level
+// (workspace / project / engine) or preference-based IDE entry any more.
+inline void BranchesTab::OnOpenWorkspaceInIde(const std::string& ide) {
+    const auto* row = SelectedRow();
+    if (!row) { m_StatusLabel->Text = "Select a workspace first"; return; }
+    Tools::OpenInIdeWith(ide, row->Root);
+    m_StatusLabel->Text = "Opening workspace in " + IdeSettings::CanonicalName(ide) + ": " + row->Root;
 }
 
 inline void BranchesTab::OnOpenEngine() {
@@ -600,15 +604,9 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     HWND hWnd = GetActiveWindow();
     // SVN and Git actions in one menu, each targeting the right half of the row.
     std::vector<std::pair<std::string, int>> items = {
-        {"Open Workspace",               1},
-        {"Open Workspace in IDE",       29},
-        {"Open Workspace in Cursor",    40},
-        {"Open Workspace in VS Code",   41},
-        {"Open Project",                 3},
-        {"Open Engine Folder",   26},
-        {"Open Project in IDE",  27},
-        {"Open Engine in IDE",   28},
-        {"-",                     0},
+        {"Open in VS Code",            41},
+        {"Open in Cursor",             40},
+        {"-",                          0},
         {"SVN Update",            4},
         {"SVN Update to Revision...", 20},
         {"SVN Commit",           21},
@@ -643,37 +641,13 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     const std::string project = item.ProjectPath.empty() ? item.Root : item.ProjectPath;
 
     switch (cmd) {
-    case 1: // Open workspace root
-        OpenFolderWithStatus(item.Root, "Opened");
-        break;
-    case 29: // Open the whole OSGame workspace (project + engine) in the IDE
-        Tools::OpenInIde(item.Root);
-        m_StatusLabel->Text = "Opening workspace in IDE: " + item.Root;
-        break;
-    case 40: // Explicit Cursor — does not change the IDE preference
+    case 40: // Cursor — always the workspace root
         Tools::OpenInIdeWith("cursor", item.Root);
         m_StatusLabel->Text = "Opening workspace in Cursor: " + item.Root;
         break;
-    case 41: // Explicit VS Code — does not change the IDE preference
+    case 41: // VS Code — always the workspace root
         Tools::OpenInIdeWith("vscode", item.Root);
         m_StatusLabel->Text = "Opening workspace in VS Code: " + item.Root;
-        break;
-    case 3: // Open project (Client_proj)
-        OpenFolderWithStatus(project, "Opened");
-        break;
-    case 26: // Open engine folder
-        if (!item.EnginePath.empty()) OpenFolderWithStatus(item.EnginePath, "Opened");
-        else m_StatusLabel->Text = "No unity-engine-source in " + item.Root;
-        break;
-    case 27:
-        Tools::OpenInIde(project);
-        m_StatusLabel->Text = "Opening in IDE: " + project;
-        break;
-    case 28:
-        if (!item.EnginePath.empty()) {
-            Tools::OpenInIde(item.EnginePath);
-            m_StatusLabel->Text = "Opening in IDE: " + item.EnginePath;
-        } else m_StatusLabel->Text = "No unity-engine-source in " + item.Root;
         break;
     case 13: // Open DataBin
         if (Tools::OpenDataBin(project))
