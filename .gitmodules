@@ -7,6 +7,7 @@
 [submodule "engine/3rdparty/puerts"]
 	path = engine/3rdparty/puerts
 	url = https://github.com/Tencent/puerts
+	branch = master
 [submodule "engine/3rdparty/bqlog"]
 	path = engine/3rdparty/bqlog
 	url = https://github.com/tencent/bqlog
