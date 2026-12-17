@@ -3062,7 +3062,7 @@ void MainCameraRp1Pass::DrawSkyMeshPass(ViewportType viewport_type, bool skybox_
                     const uint32_t node_index = drawcall_max_instance_count * drawcall_index + instance_index;
                     RenderMeshInstance& instance = mesh_instances[instance_index];
                     instance.enable_vertex_blending = mesh_nodes[node_index].joint_matrices ? 1.0f : -1.0f;
-                    instance.model_matrix = *mesh_nodes[node_index].model_matrix;
+                    instance.model_matrix = mesh_nodes[node_index].model_matrix->transpose();
                 }
 
                 uint32_t per_drawcall_vertex_blending_dynamic_offset = 0;
@@ -3097,7 +3097,7 @@ void MainCameraRp1Pass::DrawSkyMeshPass(ViewportType viewport_type, bool skybox_
                             {
                                 vertex_blending_object
                                     .joint_matrices[s_MeshVertexBlendingMaxJointCount * instance_index + joint_index] =
-                                    mesh_nodes[node_index].joint_matrices[joint_index];
+                                    mesh_nodes[node_index].joint_matrices[joint_index].transpose();
                             }
                         }
                     }
@@ -3343,7 +3343,7 @@ void MainCameraRp1Pass::DrawMeshGbuffer(ViewportType viewport_type)
                 {
                     const uint32_t node_index = drawcall_max_instance_count * drawcall_index + instance_index;
                     perdrawcall_storage_buffer_object.mesh_instances[instance_index].model_matrix =
-                        *mesh_nodes[node_index].model_matrix;
+                        mesh_nodes[node_index].model_matrix->transpose();
                     perdrawcall_storage_buffer_object.mesh_instances[instance_index].enable_vertex_blending =
                         mesh_nodes[node_index].joint_matrices ? 1.0f : -1.0f;
                 }
@@ -3381,7 +3381,7 @@ void MainCameraRp1Pass::DrawMeshGbuffer(ViewportType viewport_type)
                             {
                                 vertex_blending_object.joint_matrices[s_MeshVertexBlendingMaxJointCount * instance_index +
                                                                       joint_index] =
-                                    mesh_nodes[node_index].joint_matrices[joint_index];
+                                    mesh_nodes[node_index].joint_matrices[joint_index].transpose();
                             }
                         }
                     }
@@ -3539,7 +3539,7 @@ void MainCameraRp1Pass::DrawMeshTransparent(ViewportType viewport_type)
                 {
                     const uint32_t node_index = drawcall_max_instance_count * drawcall_index + instance_index;
                     perdrawcall_storage_buffer_object.mesh_instances[instance_index].model_matrix =
-                        *mesh_nodes[node_index].model_matrix;
+                        mesh_nodes[node_index].model_matrix->transpose();
                     perdrawcall_storage_buffer_object.mesh_instances[instance_index].enable_vertex_blending =
                         mesh_nodes[node_index].joint_matrices ? 1.0f : -1.0f;
                 }
@@ -3577,7 +3577,7 @@ void MainCameraRp1Pass::DrawMeshTransparent(ViewportType viewport_type)
                             {
                                 vertex_blending_object.joint_matrices[s_MeshVertexBlendingMaxJointCount * instance_index +
                                                                       joint_index] =
-                                    mesh_nodes[node_index].joint_matrices[joint_index];
+                                    mesh_nodes[node_index].joint_matrices[joint_index].transpose();
                             }
                         }
                     }

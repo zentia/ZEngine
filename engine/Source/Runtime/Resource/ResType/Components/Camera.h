@@ -58,8 +58,11 @@ public:
     ZPROPERTY(Name="m_follow_smoothing")
     float m_FollowSmoothing {12.0f};
     /// Radius of the sphere swept from the pivot toward the camera.
+    /// 0 disables the sweep: on the smoke scene the cast hits the surrounding
+    /// building and pulls the boom into the wall, so the character is hidden
+    /// behind architecture instead of being framed by the orbit.
     ZPROPERTY(Name="m_collision_radius")
-    float m_CollisionRadius {0.25f};
+    float m_CollisionRadius {0.0f};
     ZPROPERTY(Name="m_zoom_speed")
     float m_ZoomSpeed {0.01f};
 };

@@ -452,3 +452,8 @@ protected:
     /// Unity's `Invoke` does (it is a MonoBehaviour method, not SendMessage).
     bool InvokeBehaviourMethod(const char* method_name) override { return InvokeMethod(method_name); }
 };
+
+/// UMG -> TypeScript bridge: called by the "OnCaptureFrameClicked" named UMG
+/// event, forwards to the live CaptureUI instance's OnCaptureButtonClicked().
+/// Declared here so UISystem (UI layer) does not need any scripting headers.
+void UMG_InvokeCaptureUI();

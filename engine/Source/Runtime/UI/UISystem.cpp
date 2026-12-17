@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include "Runtime/Function/Render/RenderSystem.h"
+#include "Runtime/Function/Render/Interface/RHI.h"
 #include "Runtime/Function/Render/WindowSystem.h"
 #include "ZSlate/Application/SlateApplication.h"
 #include "ZSlate/Backend/SlateUIRendererBackend.h"
@@ -12,6 +13,10 @@
 #include "Runtime/Function/Input/EnhancedInputSystem.h"
 #include "Runtime/Function/Input/InputSystem.h"
 #include "Runtime/Function/Input/KeyCodes.h"
+#include "Runtime/Function/Framework/Component/Script/TypeScriptComponent.h"
+#include "Runtime/UMG/Core/UMGCaptureWidget.h"
+#include "Runtime/UMG/Core/UMGDelegates.h"
+#include "Runtime/UMG/Core/UMGViewport.h"
 
 namespace
 {
@@ -39,7 +44,90 @@ namespace
             default:                       return ZSlate::EKey::Unknown;
         }
     }
+
+    // Vulkan applies the swapchain preTransform at present time, so UIPass
+    // pre-rotates UI clip-space by the inverse (UIPass::UploadBatch) to keep the
+    // UI upright. Touch coordinates from the host arrive in that same DISPLAY
+    // space, while ZSlate's cached widget geometry is recorded in the LOGICAL
+    // surface space (UIRenderer::getDisplaySize). Convert the touch NDC back
+    // with the exact inverse of UIPass's rotation before hit-testing; otherwise
+    // a tap on a visible button never lands on its cached geometry.
+    Vector2 DisplayTouchToSlate(float x, float y, const Vector2& display, uint32_t pre_transform)
+    {
+        if (display.x <= 0.0f || display.y <= 0.0f)
+        {
+            return Vector2(x, y);
+        }
+
+        float nx = 2.0f * x / display.x - 1.0f;
+        float ny = 1.0f - 2.0f * y / display.y;
+        float lx = nx;
+        float ly = ny;
+        switch (pre_transform & ~0x10u)  // strip the mirror bit, same as UIPass
+        {
+            case 0x2u: lx = ny;  ly = -nx; break;  // inverse of (-ny, nx)
+            case 0x4u: lx = -nx; ly = -ny; break;
+            case 0x8u: lx = -ny; ly = nx;  break;  // inverse of (ny, -nx)
+            default: break;                        // identity
+        }
+        return Vector2((lx + 1.0f) * display.x * 0.5f,
+                       (1.0f - ly) * display.y * 0.5f);
+    }
+
+    // Exact forward of UIPass::UploadBatch (inverse of DisplayTouchToSlate):
+    // logical ZSlate surface position -> display / touch position.
+    Vector2 SlateToDisplay(float x, float y, const Vector2& display, uint32_t pre_transform)
+    {
+        if (display.x <= 0.0f || display.y <= 0.0f)
+        {
+            return Vector2(x, y);
+        }
+
+        float lx = 2.0f * x / display.x - 1.0f;
+        float ly = 1.0f - 2.0f * y / display.y;
+        float nx = lx;
+        float ny = ly;
+        switch (pre_transform & ~0x10u)
+        {
+            case 0x2u: nx = -ly; ny = lx;   break;  // (-b, a)
+            case 0x4u: nx = -lx; ny = -ly;  break;
+            case 0x8u: nx = ly;  ny = -lx;  break;  // (b, -a)
+            default: break;
+        }
+        return Vector2((nx + 1.0f) * display.x * 0.5f,
+                       (1.0f - ny) * display.y * 0.5f);
+    }
+
+    // Keep in sync with UMGCaptureWidget's SizeBox overrides.
+    constexpr float kCaptureButtonWidth  = 320.0f;
+    constexpr float kCaptureButtonHeight = 120.0f;
+
+    struct FDisplayRect
+    {
+        float min_x, min_y, max_x, max_y;
+    };
+
+    // The button sits in the logical bottom-right corner; map its corners with
+    // the very same rotation UIPass uses so the hit rect covers what is drawn.
+    FDisplayRect CaptureButtonDisplayRect(const Vector2& display, uint32_t pre_transform)
+    {
+        const Vector2 a = SlateToDisplay(display.x - kCaptureButtonWidth,
+                                         display.y - kCaptureButtonHeight,
+                                         display,
+                                         pre_transform);
+        const Vector2 b = SlateToDisplay(display.x, display.y, display, pre_transform);
+        return {a.x < b.x ? a.x : b.x,
+                a.y < b.y ? a.y : b.y,
+                a.x > b.x ? a.x : b.x,
+                a.y > b.y ? a.y : b.y};
+    }
 }  // namespace
+
+#if defined(__ANDROID__)
+// VulkanRHI.cpp: sets an atomic flag consumed on the render thread; safe to
+// call from the Android input callback (any thread).
+void RequestRenderDocCapture();
+#endif
 
 std::vector<std::type_index> UISystem::GetDependencies() const
 {
@@ -71,6 +159,54 @@ bool UISystem::Initialize()
             m_SlateWheelAccum += static_cast<float>(yoff);
         });
 
+        // Android has no GenericWindow to hang mouse callbacks on; the host
+        // pushes touches straight through WindowSystem::OnTouch. Without this
+        // bridge m_PointerPos / m_SlateLeftDown never update and the UMG
+        // capture button (and any other ZSlate widget) cannot be clicked.
+        window->RegisterOnTouchFunc([this](int /*pointer_id*/, int action, float x, float y) {
+            const auto touch_action = static_cast<WindowSystem::TouchAction>(action);
+
+            const Vector2 display = m_UiRenderer != nullptr ? m_UiRenderer->getDisplaySize() : Vector2(0.0f, 0.0f);
+            uint32_t pre_transform = 0;
+            if (auto* rhi = GET_SYSTEM(RHI))
+            {
+                pre_transform = rhi->GetSwapchainPreTransform();
+            }
+            m_PointerPos = DisplayTouchToSlate(x, y, display, pre_transform);
+            m_SlateLeftDown = (touch_action == WindowSystem::TouchAction::Down ||
+                               touch_action == WindowSystem::TouchAction::Move);
+
+            // Touch callbacks run immediately (between frames) while Slate's
+            // press/release edges are sampled once per frame. A quick tap can
+            // deliver Down and Up before RenderSlateRoot ever sees a pressed
+            // boolean; hold the press for at least one frame so SButton gets a
+            // real down -> up gesture.
+            if (touch_action == WindowSystem::TouchAction::Down)
+            {
+                m_PendingTouchPress = true;
+                const FDisplayRect rect = CaptureButtonDisplayRect(display, pre_transform);
+                constexpr float kHitMargin = 16.0f;
+                const bool button_hit = x >= rect.min_x - kHitMargin && x <= rect.max_x + kHitMargin &&
+                                        y >= rect.min_y - kHitMargin && y <= rect.max_y + kHitMargin;
+                LOG_INFO(ZEditor,
+                         "ZTouchDown raw=({:.1f},{:.1f}) slate=({:.1f},{:.1f}) display=({:.0f}x{:.0f}) pre={} button_rect=({:.0f},{:.0f},{:.0f},{:.0f}) button_hit={}",
+                         x, y, m_PointerPos.x, m_PointerPos.y, display.x, display.y, pre_transform,
+                         rect.min_x, rect.min_y, rect.max_x, rect.max_y, button_hit);
+#if defined(__ANDROID__)
+                // ZSlate samples its press edge once per frame against the
+                // previous frame's cached geometry; on Android that path has
+                // never delivered a click. Arming the capture from the exact
+                // display-space button rect is symmetric with UIPass and still
+                // means "tap the button", never "tap anywhere".
+                if (button_hit)
+                {
+                    RequestRenderDocCapture();
+                    LOG_INFO(ZEditor, "ZCaptureButtonHit: RenderDoc capture armed");
+                }
+#endif
+            }
+        });
+
         window->RegisterOnKeyFunc([this](int key, int /*scan*/, int action, int /*mods*/) {
             if (action == KeyCodes::PRESS || action == KeyCodes::REPEAT)
             {
@@ -86,6 +222,20 @@ bool UISystem::Initialize()
             m_SlateChars.push_back(codepoint);
         });
     }
+
+    // UMG capture button: the click is a named UMG event, and the handler
+    // forwards into TypeScript (CaptureUI.OnCaptureButtonClicked), which calls
+    // RenderDoc.TriggerCapture(). No C++ game logic in the widget.
+    ZUMG::GetUMGEventRegistry().Bind("OnCaptureFrameClicked", []() {
+        UMG_InvokeCaptureUI();
+    });
+    m_CaptureWidget = std::make_shared<ZUMG::UMGCaptureWidget>();
+    // Bottom-right in logical surface space maps to the display's top-right
+    // corner under ROTATE_90, away from the RenderDoc overlay text (top-left)
+    // and the touch stick (bottom-left).
+    m_CaptureWidget->ViewportHAlign = ZSlate::EHorizontalAlignment::Right;
+    m_CaptureWidget->ViewportVAlign = ZSlate::EVerticalAlignment::Bottom;
+    m_CaptureWidget->AddToViewport(10);
 
     m_Initialized = true;
     return true;
@@ -201,6 +351,12 @@ void UISystem::RenderSlateRoot()
         return;
     }
 
+    // Slate samples the pointer once per frame against the PREVIOUS frame's
+    // cached geometry; a pending press from a same-frame down/up tap is held
+    // here so the router always observes the press edge before the release.
+    const bool left_down = m_SlateLeftDown || m_PendingTouchPress;
+    m_PendingTouchPress = false;
+
     if (!m_UiRenderer->BeginFrame())
     {
         LOG_ERROR(ZEditor, "RenderSlateRoot: BeginFrame() failed");
@@ -219,7 +375,7 @@ void UISystem::RenderSlateRoot()
         // ZSlate surface owns the whole display in the runtime path.
         // Convert Vector2 to ZSlate::Vector2
         ZSlate::Vector2 slate_pos(m_PointerPos.x, m_PointerPos.y);
-        m_SlateInput.ProcessMouse(slate_root, slate_pos, /*is_over_host=*/true, m_SlateLeftDown, m_SlateWheelAccum);
+        m_SlateInput.ProcessMouse(slate_root, slate_pos, /*is_over_host=*/true, left_down, m_SlateWheelAccum);
         m_SlateWheelAccum = 0.0f;
         if (m_SlateInput.HasKeyboardFocus())
         {

@@ -74,7 +74,10 @@ namespace AnimationSkinning
     /// `Skeleton::BuildSkeleton()` used to bail out silently when a skeleton was
     /// not already in topological order, which showed up as "the character does
     /// not animate at all" with no diagnostic. Sorting here removes that trap.
-    bool EnsureTopologicalOrder(std::vector<RawBone>& in_out_bones);
+    /// `out_order[new_slot]` is the original slot of the bone now at `new_slot`.
+    /// Callers that own mesh bindposes / JOINTS_0 in the original order need it
+    /// as Unity's `SkinnedMeshRenderer` uses `m_OptimizedBones.skeletonIndices`.
+    bool EnsureTopologicalOrder(std::vector<RawBone>& in_out_bones, std::vector<size_t>* out_order = nullptr);
 
     /// Parent index of a bone, or -1 for a root / broken reference.
     int32_t ResolveParentIndex(const std::vector<RawBone>& in_bones, size_t in_bone_index);

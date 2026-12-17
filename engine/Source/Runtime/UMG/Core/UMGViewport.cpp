@@ -77,7 +77,11 @@ void UMGViewport::Rebuild()
         if (!e.Widget)
             continue;
         if (auto slate = e.Widget->TakeWidget())
-            m_Overlay->AddSlot(slate);
+        {
+            auto& slot = m_Overlay->AddSlot(slate);
+            slot.SetHAlign(e.Widget->ViewportHAlign);
+            slot.SetVAlign(e.Widget->ViewportVAlign);
+        }
     }
 
     if (m_Entries.empty())

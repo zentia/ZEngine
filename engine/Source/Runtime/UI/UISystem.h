@@ -17,6 +17,11 @@ namespace ZSlate
 class ZEngineSlateRenderer;
 }
 
+namespace ZUMG
+{
+class UMGCaptureWidget;
+}
+
 // UISystem - runtime UI driver (replaces the retired UGUI CanvasManager).
 //
 // Owns the shared GPU-backed UIRenderer and acts as the WindowUI PreRender
@@ -47,6 +52,7 @@ private:
     void DrawTouchStickOverlay();
 
     UIRenderer* m_UiRenderer {nullptr};
+    std::shared_ptr<ZUMG::UMGCaptureWidget> m_CaptureWidget;
     ZSlate::ZEngineSlateRenderer* m_SlateRenderer {nullptr};
     Vector2 m_PointerPos {0.0f, 0.0f};
     bool m_Initialized {false};
@@ -56,6 +62,10 @@ private:
     // cached widget geometry for hit-testing). Populated from GLFW callbacks.
     ZSlate::SlateInputRouter m_SlateInput;
     bool m_SlateLeftDown {false};
+    // A Down that arrived since the last RenderSlateRoot() forces one pressed
+    // frame, so a tap whose Up lands before the next frame still produces a
+    // complete down -> up gesture for Slate buttons.
+    bool m_PendingTouchPress {false};
     float m_SlateWheelAccum {0.0f};
     std::vector<unsigned int> m_SlateChars;
     std::vector<ZSlate::EKey> m_SlateKeys;

@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "ZSlate/Core/ZSlateTypes.h"
 #include "ZSlate/Widgets/SWidget.h"
 #include "Runtime/UMG/Core/UWidget.h"
 #include "Runtime/UMG/Core/UMGTree.h"
@@ -45,6 +46,12 @@ public:
 
     void AddToViewport(int zorder = 0);
     void RemoveFromViewport();
+
+    // Alignment of this widget inside the UMGViewport's full-screen SOverlay
+    // slot. Fill (the default) keeps the legacy behaviour; non-Fill lets a
+    // content-sized widget sit in a corner (UE's SetAlignmentInViewport).
+    ZSlate::EHorizontalAlignment ViewportHAlign {ZSlate::EHorizontalAlignment::Fill};
+    ZSlate::EVerticalAlignment ViewportVAlign {ZSlate::EVerticalAlignment::Fill};
     bool IsInViewport() const { return m_InViewport; }
 
     // --- Per-frame tick (P1, driven by UISystem::PreRender) ------------------

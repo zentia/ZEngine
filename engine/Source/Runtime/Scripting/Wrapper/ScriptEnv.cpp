@@ -6,6 +6,11 @@
 #include "Runtime/Scripting/Backend.h"
 #include "Runtime/Scripting/Binding/ScriptBinding.h"
 #include "Runtime/Scripting/Native/PuertsNative.h"
+
+#if defined(__ANDROID__)
+// VulkanRHI.cpp: arms TriggerCapture on the render thread.
+void RequestRenderDocCapture();
+#endif
 #include "Runtime/Scripting/ScriptDebug/ScriptDebug.h"
 #include "Runtime/Scripting/Wrapper/ObjectPool.h"
 #include "Runtime/Scripting/Wrapper/Puerts.h"
@@ -131,6 +136,17 @@ namespace
         auto env = pesapi_get_env(apis, info);
         pesapi_value result = pesapi_create_boolean(apis, env, ScriptDebug::IsDebugBuild());
         pesapi_add_return(apis, info, result);
+    }
+
+    /// `RenderDoc.TriggerCapture()`: arms a one-frame GPU capture on the
+    /// render thread (VulkanRHI.cpp). No-op on non-Android hosts.
+    void zNativeRenderDocCaptureCallback(struct pesapi_ffi* apis, pesapi_callback_info info)
+    {
+        (void)apis;
+        (void)info;
+#if defined(__ANDROID__)
+        RequestRenderDocCapture();
+#endif
     }
 
     // `Debug.Break(msg)`。参数已经在 JS 侧拼成单个字符串。
@@ -291,6 +307,10 @@ void ScriptEnv::InstallConsoleAndDebugGlobals()
         pesapi_value script_break = pesapi_create_function(
             m_Papis, env, zNativeBreakCallback, nullptr, /*finalize=*/nullptr);
         pesapi_set_property(m_Papis, env, global, "__zdebug_native_break", script_break);
+
+        pesapi_value trigger_capture = pesapi_create_function(
+            m_Papis, env, zNativeRenderDocCaptureCallback, nullptr, /*finalize=*/nullptr);
+        pesapi_set_property(m_Papis, env, global, "__zrenderdoc_native_trigger_capture", trigger_capture);
     }
 
     // 2) JS-side shim. Stringify each argument (so callers can pass numbers,
@@ -343,6 +363,7 @@ void ScriptEnv::InstallConsoleAndDebugGlobals()
         "    IsDebugBuild: g.__zdebug_native_is_debug_build,"
         "    Break:        g.__zdebug_native_break"
         "  };"
+        "  g.RenderDoc = { TriggerCapture: g.__zrenderdoc_native_trigger_capture };"
         "  g.print = makeFwd(g.__zlog_native_info);"
         // P5: pesapi has no 'new' operator, so we synthesize one. C++ side
         // calls __zNewInstance(ctor) to invoke `new ctor()`. Returning the

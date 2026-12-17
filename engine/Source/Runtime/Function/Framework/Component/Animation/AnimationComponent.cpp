@@ -4,6 +4,7 @@
 #include "Runtime/Core/Base/Macro.h"
 #include "Runtime/Function/Animation/AnimationSystem.h"
 #include "Runtime/Function/Framework/Component/Mesh/SkinMeshRenderer.h"
+#include "Runtime/Function/Framework/Component/Transform/Transform.h"
 #include "Runtime/Resource/ResType/Data/MeshData.h"
 #include "Runtime/Function/Framework/Component/Motor/MotorComponent.h"
 #include "Runtime/Resource/Asset/AssetManager.h"
@@ -51,12 +52,16 @@ void AnimationComponent::PostLoadResource(GameObject* parent_object)
         if (const SkinMeshRenderer* smr = m_ParentObject->tryGetComponentConst(SkinMeshRenderer))
         {
             const auto& subs = smr->getSubMeshes();
+            LOG_INFO(ZAnimation, "SKINDIAG|LOAD submeshes={}", subs.size());
             if (!subs.empty())
             {
                 if (auto* am = GET_SYSTEM(AssetManager); am != nullptr)
                 {
-                    if (MeshData* mesh = am->loadAsset<MeshData>(subs[0].m_MeshAsset);
-                        mesh != nullptr && !mesh->bindposes.empty())
+                    MeshData* mesh = am->loadAsset<MeshData>(subs[0].m_MeshAsset);
+                    LOG_INFO(ZAnimation,
+                             "SKINDIAG|LOAD mesh_bindposes={}",
+                             mesh != nullptr ? mesh->bindposes.size() : static_cast<size_t>(0));
+                    if (mesh != nullptr && !mesh->bindposes.empty())
                     {
                         std::vector<Matrix4x4> bp;
                         bp.reserve(mesh->bindposes.size());
@@ -131,6 +136,19 @@ void AnimationComponent::PostLoadResource(GameObject* parent_object)
 
 void AnimationComponent::Tick(float delta_time)
 {
+    // Unity SkinnedMeshRenderer.cpp:469 / UnoptimizedGenerateMatricesJob:503-508:
+    //   rootPose = GetActualRootBone().GetWorldToLocalMatrixNoScale();
+    // GetActualRootBone() (SkinnedMeshRenderer.cpp:1467-1477) returns
+    // m_RootBone when set, else the renderer's own Transform. This engine has
+    // no m_RootBone field, so the component's Transform is the root bone.
+    if (m_ParentObject != nullptr)
+    {
+        if (const Transform* transform_component = m_ParentObject->tryGetComponentConst(Transform))
+        {
+            m_Skeleton.SetRootPose(transform_component->GetWorldToLocalMatrix());
+        }
+    }
+
     // A Timeline animation clip owns the pose while it is active: sample its clip at
     // the phase the Timeline set, and advance nothing (neither the state machine nor
     // the authored blend state), so both resume exactly where they were afterwards.

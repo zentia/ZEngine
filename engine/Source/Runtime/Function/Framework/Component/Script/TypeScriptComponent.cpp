@@ -14,6 +14,24 @@
 // 整个反射声明 —— 这里只要这一个 bool。
 extern bool g_isEditor;
 
+namespace
+{
+    // Single TS-side UI logic instance (CaptureUI). UMG named events are
+    // process-wide, so they need one well-known dispatch target.
+    pesapi_value_ref s_CaptureUIInstance = nullptr;
+}
+
+void UMG_InvokeCaptureUI()
+{
+    if (s_CaptureUIInstance == nullptr)
+        return;
+    auto* sm = GET_SYSTEM(ScriptingManager);
+    if (sm != nullptr)
+    {
+        sm->InvokeInstanceMethod(s_CaptureUIInstance, "OnCaptureButtonClicked");
+    }
+}
+
 // =============================================================================
 // RTTI / serialisation boilerplate.
 //
@@ -553,6 +571,12 @@ bool TypeScriptComponent::BindAndAwake()
     }
     m_JsInstance = instance;
 
+    // Register the UMG event dispatch target when this is the UI logic script.
+    if (class_name == "CaptureUI")
+    {
+        s_CaptureUIInstance = instance;
+    }
+
     // Phase-7: push Inspector-authored field overrides onto the fresh
     // instance BEFORE OnAwake fires. This is the single point where
     // serialised data crosses C++ -> JS, and putting it here means:
@@ -672,6 +696,10 @@ void TypeScriptComponent::TearDown()
     if (sm)
         sm->DestroyInstance(ref);
 
+    if (s_CaptureUIInstance == ref)
+    {
+        s_CaptureUIInstance = nullptr;
+    }
     m_JsInstance = nullptr;
     m_AwakeCalled = false;
     m_StartCalled = false;

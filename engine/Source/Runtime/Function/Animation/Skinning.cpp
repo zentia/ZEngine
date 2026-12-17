@@ -55,7 +55,7 @@ namespace AnimationSkinning
         return FindSlot(in_bones, bone.parent_index);
     }
 
-    bool EnsureTopologicalOrder(std::vector<RawBone>& in_out_bones)
+    bool EnsureTopologicalOrder(std::vector<RawBone>& in_out_bones, std::vector<size_t>* out_order)
     {
         const size_t bone_count = in_out_bones.size();
         if (bone_count == 0)
@@ -141,6 +141,10 @@ namespace AnimationSkinning
         }
 
         in_out_bones.swap(sorted);
+        if (out_order != nullptr)
+        {
+            *out_order = order;
+        }
         return true;
     }
 

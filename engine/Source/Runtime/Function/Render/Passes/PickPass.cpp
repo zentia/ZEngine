@@ -636,7 +636,7 @@ uint32_t PickPass::Pick(const Vector2& picked_uv)
                             {
                                 per_drawcall_vertex_blending_storage_buffer_object
                                     .joint_matrices[s_MeshVertexBlendingMaxJointCount * i + j] =
-                                    mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices[j];
+                                    mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices[j].transpose();
                             }
                         }
                     }

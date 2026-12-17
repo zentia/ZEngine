@@ -731,6 +731,20 @@ void VulkanRHI::ResetCommandPool()
     }
 }
 
+#if defined(__ANDROID__)
+namespace
+{
+    std::atomic<bool> g_renderdoc_capture_requested {false};
+}
+
+// Called from AndroidMain's input callback (any thread); the actual capture
+// is armed in PrepareBeforePass on the render thread.
+void RequestRenderDocCapture()
+{
+    g_renderdoc_capture_requested.store(true);
+}
+#endif
+
 bool VulkanRHI::PrepareBeforePass(std::function<void()> passUpdateAfterRecreateSwapchain)
 {
 #if defined(__ANDROID__)
@@ -756,11 +770,12 @@ bool VulkanRHI::PrepareBeforePass(std::function<void()> passUpdateAfterRecreateS
                 LOG_INFO(ZVulkan, "RenderDoc in-process API: layer not loaded");
             }
         }
-        static uint32_t s_frame = 0;
-        if (s_rdoc != nullptr && ++s_frame == 120)
+        // Tap-to-capture: AndroidMain::OnInputEvent only sets a flag; the
+        // actual TriggerCapture happens here on the render thread.
+        if (s_rdoc != nullptr && g_renderdoc_capture_requested.exchange(false))
         {
             s_rdoc->TriggerCapture();
-            LOG_INFO(ZVulkan, "RenderDoc TriggerCapture at frame 120");
+            LOG_INFO(ZVulkan, "RenderDoc TriggerCapture (tap)");
         }
     }
 #endif

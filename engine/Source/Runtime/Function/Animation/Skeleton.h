@@ -28,6 +28,26 @@ private:
     /// writes it, so trusting it silently disables skinning.
     std::vector<Matrix4x4> m_InverseBindMatrices;
 
+    /// Unity's `SkinnedMeshRenderer::m_OptimizedBones.skeletonIndices`:
+    /// m_SkeletonIndices[bindpose_index] = slot of that bone in m_Bones
+    /// (m_Bones is topologically ordered, mesh bindposes / JOINTS_0 are not).
+    std::vector<int32_t> m_SkeletonIndices;
+
+    /// Unity SkinnedMeshRendererManager.h:57-78 PreparedRendererInfo and
+    /// TryPrepareSingleRenderer (SkinnedMeshRendererManager.cpp:560-685).
+    /// tempTransformHierarchyIndices / tempTransformParentIndices are indexed
+    /// by tempTransform slot (0 = kTempTransformIdentityIndex), and
+    /// boneTransformIndices is indexed by bindpose index.
+    std::vector<Matrix4x4> m_TempTransforms;
+    std::vector<int32_t> m_TempParentIndices;
+    std::vector<int32_t> m_TempTransformHierarchyIndices;
+    std::vector<int32_t> m_BoneTransformIndices;
+    int32_t m_TempTransformCount = 0;
+
+    /// Unity SkinnedMeshRenderer.cpp:469 / UnoptimizedGenerateMatricesJob:503-508
+    /// rootPose = GetActualRootBone().GetWorldToLocalMatrixNoScale();
+    Matrix4x4 m_RootPose = Matrix4x4::IDENTITY;
+
     // ---- per-frame scratch (P0.2) ------------------------------------------
     //
     // ApplyAnimation runs once per animating object per frame and used to
@@ -48,6 +68,9 @@ public:
     /// Override the derived inverse-bind matrices with the mesh's authored
     /// bindposes (Unity's SkinnedMeshRenderer contract). Empty = keep derived.
     void SetInverseBindMatrices(const std::vector<Matrix4x4>& bindposes);
+    /// Unity SkinnedMeshRenderer.cpp::UnoptimizedGenerateMatricesJob:503-508:
+    /// rootPose = CalculateInverseGlobalMatrixNoScale(rootTransformAccess).
+    void SetRootPose(const Matrix4x4& root_pose) { m_RootPose = root_pose; }
     void ApplyAnimation(const BlendStateWithClipData& blend_state);
 
     /// Fills `out_result` with one skinning matrix per bone. Takes an out

@@ -3830,7 +3830,7 @@ void MainCameraPass::DrawMeshGbuffer(ViewportType viewport_type)
                     for (uint32_t i = 0; i < current_instance_count; ++i)
                     {
                         perdrawcall_storage_buffer_object.mesh_instances[i].model_matrix =
-                            *mesh_nodes[drawcall_max_instance_count * drawcall_index + i].model_matrix;
+                            mesh_nodes[drawcall_max_instance_count * drawcall_index + i].model_matrix->transpose();
                         perdrawcall_storage_buffer_object.mesh_instances[i].enable_vertex_blending =
                             mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices ? 1.0 : -1.0;
                     }
@@ -3879,7 +3879,7 @@ void MainCameraPass::DrawMeshGbuffer(ViewportType viewport_type)
                                 {
                                     per_drawcall_vertex_blending_storage_buffer_object
                                         .joint_matrices[s_MeshVertexBlendingMaxJointCount * i + j] =
-                                        mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices[j];
+                                        mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices[j].transpose();
                                 }
                             }
                         }
@@ -4047,7 +4047,7 @@ void MainCameraPass::DrawMeshTransparent(ViewportType viewport_type)
                     for (uint32_t i = 0; i < current_instance_count; ++i)
                     {
                         perdrawcall_storage_buffer_object.mesh_instances[i].model_matrix =
-                            *mesh_nodes[drawcall_max_instance_count * drawcall_index + i].model_matrix;
+                            mesh_nodes[drawcall_max_instance_count * drawcall_index + i].model_matrix->transpose();
                         perdrawcall_storage_buffer_object.mesh_instances[i].enable_vertex_blending =
                             mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices ? 1.0 : -1.0;
                     }
@@ -4090,7 +4090,7 @@ void MainCameraPass::DrawMeshTransparent(ViewportType viewport_type)
                                 {
                                     per_drawcall_vertex_blending_storage_buffer_object
                                         .joint_matrices[s_MeshVertexBlendingMaxJointCount * i + j] =
-                                        mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices[j];
+                                        mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices[j].transpose();
                                 }
                             }
                         }

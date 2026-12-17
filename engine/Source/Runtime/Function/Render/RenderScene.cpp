@@ -44,7 +44,10 @@ namespace
 
     bool ShouldTrackVisibilityDebug(const eastl::string& mesh_asset)
     {
-        return mesh_asset.find("cube.mesh.json") != eastl::string::npos;
+        // Also track the skinned character mesh so its build-time transform,
+        // bounding box and main-camera visibility are logged on device.
+        return mesh_asset.find("cube.mesh.json") != eastl::string::npos ||
+               mesh_asset.find("anqila.mesh_bind.json") != eastl::string::npos;
     }
 
     const char* ViewportTypeName(ViewportType viewport_type)
@@ -754,10 +757,13 @@ void RenderScene::UpdateVisibleObjectsMainCamera(VisibleNodeSet& nodes,
                 const Vector3 bbox_min = entity.m_BoundingBox.getMinCorner();
                 const Vector3 bbox_max = entity.m_BoundingBox.getMaxCorner();
                 LOG_INFO(ZRender,
-                         "main camera visibility viewport={} instance={} visible={} model_pos=({}, {}, {}) local_bbox_min=({}, {}, {}) local_bbox_max=({}, {}, {})",
+                         "main camera visibility viewport={} instance={} visible={} camera_pos=({}, {}, {}) model_pos=({}, {}, {}) local_bbox_min=({}, {}, {}) local_bbox_max=({}, {}, {})",
                          ViewportTypeName(viewport_type),
                          entity.m_InstanceId,
                          is_visible,
+                         camera_position.x,
+                         camera_position.y,
+                         camera_position.z,
                          model_position.x,
                          model_position.y,
                          model_position.z,
