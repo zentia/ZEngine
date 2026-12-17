@@ -601,6 +601,7 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     // SVN and Git actions in one menu, each targeting the right half of the row.
     std::vector<std::pair<std::string, int>> items = {
         {"Open Workspace",        1},
+        {"Open Workspace in IDE", 29},
         {"Open Project",          3},
         {"Open Engine Folder",   26},
         {"Open Project in IDE",  27},
@@ -644,6 +645,10 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     switch (cmd) {
     case 1: // Open workspace root
         OpenFolderWithStatus(item.Root, "Opened");
+        break;
+    case 29: // Open the whole OSGame workspace (project + engine) in the IDE
+        Tools::OpenInIde(item.Root);
+        m_StatusLabel->Text = "Opening workspace in IDE: " + item.Root;
         break;
     case 3: // Open project (Client_proj)
         OpenFolderWithStatus(project, "Opened");
