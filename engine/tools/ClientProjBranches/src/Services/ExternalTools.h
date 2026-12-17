@@ -53,13 +53,6 @@ inline std::string ResolveUgit() {
     if (getenv_s(&len, localAppData, sizeof(localAppData), "LOCALAPPDATA") != 0)
         localAppData[0] = 0;
     std::string local(localAppData);
-    const char* cands[] = {
-        (local + "\\UGit\\bin\\ugit.bat").c_str(),
-        (local + "\\UGit\\bin\\ugit.exe").c_str(),
-        "C:\\Program Files\\UGit\\bin\\ugit.bat",
-        "C:\\Program Files\\UGit\\bin\\ugit.exe",
-    };
-    // Need static storage for the local paths... just search
     for (auto& s : {local + "\\UGit\\bin\\ugit.bat", local + "\\UGit\\bin\\ugit.exe"}) {
         if (fs::exists(s)) return s;
     }
@@ -70,8 +63,13 @@ inline std::string ResolveUgit() {
 }
 
 inline std::string ResolveCodeBuddy() {
-    char localAppData[32768];
-    getenv_s(nullptr, localAppData, sizeof(localAppData), "LOCALAPPDATA");
+    // UCRT on this machine (10.0.26100.9711) treats a null required_size as an
+    // invalid parameter: getenv_s(nullptr, ...) raises
+    // FAST_FAIL_INVALID_ARG (0xc0000409/5) via invoke_watson. Always pass
+    // &len and check the result before using the buffer.
+    char localAppData[32768]; size_t len;
+    if (getenv_s(&len, localAppData, sizeof(localAppData), "LOCALAPPDATA") != 0)
+        localAppData[0] = 0;
     std::string local(localAppData);
     for (auto s : {local + "\\Programs\\CodeBuddy CN\\bin\\buddycn.cmd",
                    local + "\\Programs\\CodeBuddy\\bin\\buddy.cmd"}) {
@@ -96,8 +94,10 @@ inline void OpenUrl(const std::string& url) {
 }
 
 inline std::string ResolveCursor() {
-    char localAppData[32768];
-    getenv_s(nullptr, localAppData, sizeof(localAppData), "LOCALAPPDATA");
+    // Same UCRT invalid-parameter rule as ResolveCodeBuddy().
+    char localAppData[32768]; size_t len;
+    if (getenv_s(&len, localAppData, sizeof(localAppData), "LOCALAPPDATA") != 0)
+        localAppData[0] = 0;
     std::string local(localAppData);
     for (auto s : {local + "\\Programs\\Cursor\\Cursor.exe",
                    local + "\\Programs\\cursor\\Cursor.exe"}) {
