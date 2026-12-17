@@ -7,7 +7,6 @@
 #include "ZSlate/Core/ZSlateTypes.h"
 #include "../Services/Paths.h"
 #include "../Services/JsonConfig.h"
-#include "../Services/IdeSettings.h"
 #include "../Services/ExternalTools.h"
 #include "../Services/BranchPathsStore.h"
 #include <memory>
@@ -22,7 +21,6 @@ public:
     std::shared_ptr<ZSlate::SWidget> GetRoot() const { return m_Root; }
 private:
     void BuildUI();
-    void OnSelectIde(const std::string& ide);
     void OnSavePaths();
     void OnAutoDetectPaths();
     void LoadPaths();
@@ -30,7 +28,7 @@ private:
     static std::vector<std::string> SplitLines(const std::string& text);
 
     std::shared_ptr<ZSlate::SVerticalBox> m_Root;
-    std::shared_ptr<ZSlate::STextBlock> m_IdeStatus, m_PathStatus;
+    std::shared_ptr<ZSlate::STextBlock> m_PathStatus;
     std::shared_ptr<ZSlate::SMultiLineEditableText> m_PathEditor;
 };
 
@@ -50,19 +48,8 @@ inline std::shared_ptr<ZSlate::STextBlock> SMkLbl(const std::string& t, float s 
 inline SettingsTab::SettingsTab() : m_Root(std::make_shared<ZSlate::SVerticalBox>()) { BuildUI(); }
 
 inline void SettingsTab::BuildUI() {
-    m_Root->AddSlot(SMkLbl("IDE Preference", 16.0f));
-    m_Root->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(0, 4)));
-    auto ideBox = std::make_shared<ZSlate::SHorizontalBox>();
-    ideBox->AddSlot(SMkBtn("CodeBuddy", [this]() { OnSelectIde("codebuddy"); }));
-    ideBox->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(8, 1)));
-    ideBox->AddSlot(SMkBtn("Cursor", [this]() { OnSelectIde("cursor"); }));
-    m_Root->AddSlot(ideBox);
-    m_IdeStatus = SMkLbl("Current: " + IdeSettings::Load(), 13.0f);
-    m_IdeStatus->Color = ZSlate::UIColor(0.5f, 0.55f, 0.65f, 1.0f);
-    m_Root->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(0, 4)));
-    m_Root->AddSlot(m_IdeStatus);
-    m_Root->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(0, 16)));
-
+    // No IDE preference: VS Code and Cursor are both exposed directly in the
+    // toolbar and the row context menu, so there is nothing to switch.
     m_Root->AddSlot(SMkLbl("SVN Branch Scan Paths", 16.0f));
     m_Root->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(0, 4)));
     m_Root->AddSlot(SMkLbl("Enter directories to scan (one per line):", 12.0f));
@@ -88,11 +75,6 @@ inline void SettingsTab::BuildUI() {
     m_Root->AddSlot(m_PathStatus);
 
     LoadPaths();
-}
-
-inline void SettingsTab::OnSelectIde(const std::string& ide) {
-    IdeSettings::Save(ide);
-    m_IdeStatus->Text = "Current: " + IdeSettings::CanonicalName(ide);
 }
 
 inline std::vector<std::string> SettingsTab::SplitLines(const std::string& text) {

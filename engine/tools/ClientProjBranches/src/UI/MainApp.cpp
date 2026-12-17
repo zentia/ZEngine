@@ -4,7 +4,7 @@
 
 namespace ClientProj {
 
-constexpr float TAB_BUTTON_HEIGHT = 32.0f;
+constexpr float TAB_BUTTON_HEIGHT = 36.0f;
 
 MainApp::MainApp()
 {
@@ -47,7 +47,7 @@ void MainApp::RebuildTabBar()
         auto btn = std::make_shared<ZSlate::SButton>();
         auto label = std::make_shared<ZSlate::STextBlock>();
         label->Text = m_Tabs[i].Name;
-        label->FontSize = 16.0f;
+        label->FontSize = 18.0f;
         label->Color = (i == m_ActiveTab) ? ZSlate::Colors::White
                                           : ZSlate::UIColor(0.6f, 0.65f, 0.75f, 1.0f);
         btn->SetContent(label);

@@ -3,7 +3,7 @@
 #include "ZSlate/Widgets/Views/STableViewBase.h"
 #include "ZSlate/Widgets/SHeaderRow.h"
 #include "ZSlate/Core/ZSlateTypes.h"
-#include "../Svn/SvnProbe.h"
+#include "../Workspace/WorkspaceProbe.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -11,52 +11,59 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace ClientProj {
 
 // =============================================================================
-// SBranchTable — multi-column SVN branch table
+// SBranchTable — merged SVN + Git workspace table
 // =============================================================================
-// Inherits STableViewBase for header + scroll state. Rows are custom-painted
-// (Drive, Type, Name, Revision, Path) instead of being child widgets.
+// One row is one OSGame workspace (X:\OSGame / X:\OSGame1). Columns show the
+// project's SVN branch/revision next to the paired engine's git branch/HEAD.
+// Inherits STableViewBase for header + scroll state; rows are custom-painted.
 //
 class SBranchTable : public ZSlate::STableViewBase
 {
 public:
+    using Row = WorkspaceProbe::Row;
+    static constexpr int kMaxColumns = 12;
+
     SBranchTable()
     {
         auto header = std::make_shared<ZSlate::SHeaderRow>();
         // SHeaderRow reserves 28px per column for the sort-arrow gutter.
         header->Columns = {
-            {"Drive",      70.0f, 50.0f},
-            {"Type",       95.0f, 70.0f},
-            {"Name",      180.0f, 120.0f},
-            {"Revision",   90.0f, 70.0f},
-            {"Path",      475.0f, 180.0f},
+            {"Drive",          60.0f,  50.0f},
+            {"Workspace",     165.0f, 110.0f},
+            {"Project (SVN)", 255.0f, 160.0f},
+            {"Revision",       95.0f,  75.0f},
+            {"Engine (Git)",  280.0f, 170.0f},
+            {"Head",           95.0f,  65.0f},
         };
-        header->RowHeight = 28.0f;
-        header->FontSize = 13.0f;
+        header->RowHeight = 32.0f;
+        header->FontSize = 15.0f;
 
         SetHeaderRow(header);
-        ItemHeight = 28.0f;
+        ItemHeight = 32.0f;
     }
 
     // ---- Data ----------------------------------------------------------------
 
-    void SetItems(std::vector<Svn::SvnItem> items)
+    void SetItems(std::vector<Row> items)
     {
         m_Items = std::move(items);
         if (SelectedIndex >= GetRowCount()) SelectedIndex = -1;
     }
-    const std::vector<Svn::SvnItem>& GetItems() const { return m_Items; }
+    const std::vector<Row>& GetItems() const { return m_Items; }
     int32_t GetRowCount() const { return static_cast<int32_t>(m_Items.size()); }
 
     int32_t SelectedIndex = -1;
 
-    std::function<void(const Svn::SvnItem&, int32_t)> OnSelectionChanged;
+    std::function<void(const Row&, int32_t)> OnSelectionChanged;
     std::function<void(int32_t, const ZSlate::Vector2&)> OnItemRightClicked;   // screen position
     std::function<void(int32_t)> OnItemDoubleClicked;
 
@@ -64,7 +71,7 @@ public:
 
     ZSlate::Vector2 ComputeDesiredSize() const override
     {
-        return ZSlate::Vector2(std::max(HeaderWidth(), 920.0f),
+        return ZSlate::Vector2(std::max(HeaderWidth(), 1000.0f),
                                GetHeaderHeight() + ItemHeight * static_cast<float>(GetRowCount()));
     }
 
@@ -84,13 +91,15 @@ public:
         PaintHeader(ctx, geom);
 
         // Column extents from the header (display order)
-        float colX[5] = {};
-        float colW[5] = {};
-        int   colField[5] = {-1, -1, -1, -1, -1};
+        std::array<float, kMaxColumns> colX{}, colW{};
+        std::array<int, kMaxColumns>   colField{};
+        colField.fill(-1);
+        int colCount = 0;
         if (const auto& hdr = GetHeaderRow())
         {
             float cx = r.x;
-            for (size_t i = 0; i < hdr->Columns.size() && i < 5; ++i)
+            colCount = std::min<int>(kMaxColumns, static_cast<int>(hdr->Columns.size()));
+            for (int i = 0; i < colCount; ++i)
             {
                 colX[i] = cx;
                 colW[i] = hdr->Columns[i].Width;
@@ -105,7 +114,7 @@ public:
 
         ctx.Renderer->PushClipRect(ZSlate::UIRect(r.x, viewTop, r.w, viewH));
 
-        const float fontSize = 13.0f;
+        const float fontSize = 15.0f;
         const int32_t n = GetRowCount();
         for (int32_t i = 0; i < n; ++i)
         {
@@ -123,36 +132,21 @@ public:
             ctx.Renderer->DrawQuad(rowRect, rowColor);
 
             // Vertical column dividers (very subtle)
-            for (int c = 0; c < 4; ++c)
+            for (int c = 0; c + 1 < colCount; ++c)
             {
                 if (colW[c] > 0.0f)
                     ctx.Renderer->DrawQuad(ZSlate::UIRect(colX[c] + colW[c] - 1.0f, rowY, 1.0f, ItemHeight),
                                            ZSlate::UIColor(0.05f, 0.05f, 0.07f, 1.0f));
             }
 
-            // Color-code the BranchType
-            ZSlate::UIColor typeColor(0.80f, 0.82f, 0.88f, 1.0f);
-            if (item.BranchType == "trunk")         typeColor = ZSlate::UIColor(0.40f, 0.90f, 0.45f, 1.0f);
-            else if (item.BranchType == "branches") typeColor = ZSlate::UIColor(0.50f, 0.72f, 1.00f, 1.0f);
-            else if (item.BranchType == "tags")     typeColor = ZSlate::UIColor(0.95f, 0.70f, 0.20f, 1.0f);
-
-            for (int c = 0; c < 5; ++c)
+            for (int c = 0; c < colCount; ++c)
             {
                 if (colW[c] <= 0.0f || colField[c] < 0) continue;
-                std::string text;
-                ZSlate::UIColor color;
-                switch (colField[c])
-                {
-                case 0: text = item.Drive;            color = ZSlate::UIColor(0.65f, 0.70f, 0.80f, 1.0f); break;
-                case 1: text = item.BranchType;       color = typeColor; break;
-                case 2: text = item.BranchName;       color = ZSlate::UIColor(0.95f, 0.97f, 1.00f, 1.0f); break;
-                case 3: text = "r" + item.Revision;   color = ZSlate::UIColor(0.75f, 0.80f, 0.90f, 1.0f); break;
-                default: text = item.Path;            color = ZSlate::UIColor(0.70f, 0.75f, 0.85f, 1.0f); break;
-                }
                 const ZSlate::UIRect cell(colX[c] + 8.0f, rowY, std::max(0.0f, colW[c] - 12.0f), ItemHeight);
                 ctx.Renderer->PushClipRect(cell);
-                ctx.Renderer->DrawTextLabel(cell, text, fontSize, color,
-                    ZSlate::TextAnchor::MiddleLeft, ZSlate::TextWrapMode::NoWrap, nullptr);
+                ctx.Renderer->DrawTextLabel(cell, CellText(colField[c], item), fontSize,
+                    CellColor(colField[c], item), ZSlate::TextAnchor::MiddleLeft,
+                    ZSlate::TextWrapMode::NoWrap, nullptr);
                 ctx.Renderer->PopClipRect();
             }
         }
@@ -164,8 +158,8 @@ public:
         {
             ZSlate::UIRect er(r.x, viewTop + 12.0f, r.w, 24.0f);
             ctx.Renderer->DrawTextLabel(er,
-                "No working copies found. Use 'Manage Paths' to add scan directories.",
-                13.0f, ZSlate::UIColor(0.55f, 0.60f, 0.70f, 1.0f),
+                "No OSGame workspaces found. Use 'Manage Workspaces' to add scan directories.",
+                15.0f, ZSlate::UIColor(0.55f, 0.60f, 0.70f, 1.0f),
                 ZSlate::TextAnchor::MiddleCenter, ZSlate::TextWrapMode::NoWrap, nullptr);
         }
     }
@@ -252,12 +246,56 @@ public:
 private:
     static int FieldIndex(const std::string& label)
     {
-        if (label == "Drive")    return 0;
-        if (label == "Type")     return 1;
-        if (label == "Name")     return 2;
-        if (label == "Revision") return 3;
-        if (label == "Path")     return 4;
+        if (label == "Drive")          return 0;
+        if (label == "Workspace")      return 1;
+        if (label == "Project (SVN)")  return 2;
+        if (label == "Revision")       return 3;
+        if (label == "Engine (Git)")   return 4;
+        if (label == "Head")           return 5;
         return -1;
+    }
+
+    static std::string CellText(int field, const Row& item)
+    {
+        switch (field)
+        {
+        case 0: return item.Drive;
+        case 1: return item.Root;
+        case 2:
+            if (!item.HasProject) return "(no Client_proj)";
+            if (item.ProjType == "branches" || item.ProjType == "tags")
+                return item.ProjType + "/" + item.ProjBranch;
+            return item.ProjBranch;
+        case 3: return item.ProjRevision.empty() ? std::string() : "r" + item.ProjRevision;
+        case 4: return item.HasEngine ? item.EngineBranch : "(no unity-engine-source)";
+        case 5: return item.EngineHead;
+        default: return {};
+        }
+    }
+
+    static ZSlate::UIColor CellColor(int field, const Row& item)
+    {
+        const ZSlate::UIColor dim(0.70f, 0.75f, 0.85f, 1.0f);
+        const ZSlate::UIColor missing(0.90f, 0.45f, 0.45f, 1.0f);
+        switch (field)
+        {
+        case 0: return ZSlate::UIColor(0.65f, 0.70f, 0.80f, 1.0f);
+        case 1: return ZSlate::UIColor(0.95f, 0.97f, 1.00f, 1.0f);
+        case 2:
+            if (!item.HasProject) return missing;
+            if (item.ProjType == "trunk")         return ZSlate::UIColor(0.40f, 0.90f, 0.45f, 1.0f);
+            if (item.ProjType == "branches")      return ZSlate::UIColor(0.50f, 0.72f, 1.00f, 1.0f);
+            if (item.ProjType == "tags")          return ZSlate::UIColor(0.95f, 0.70f, 0.20f, 1.0f);
+            return dim;
+        case 3: return dim;
+        case 4:
+            if (!item.HasEngine) return missing;
+            if (item.EngineBranch.empty() || item.EngineBranch[0] == '(')
+                return ZSlate::UIColor(0.95f, 0.70f, 0.20f, 1.0f);
+            return ZSlate::UIColor(0.45f, 0.85f, 0.85f, 1.0f);
+        case 5: return ZSlate::UIColor(0.60f, 0.65f, 0.75f, 1.0f);
+        default: return dim;
+        }
     }
 
     float HeaderWidth() const
@@ -294,7 +332,7 @@ private:
         const_cast<SBranchTable*>(this)->m_ScrollOffset = std::clamp(m_ScrollOffset, 0.0f, maxScroll);
     }
 
-    std::vector<Svn::SvnItem> m_Items;
+    std::vector<Row> m_Items;
     int32_t m_HoveredIndex = -1;
     bool    m_HeaderPressed = false;
 };

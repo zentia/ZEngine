@@ -28,11 +28,13 @@ cbuffer CB : register(b0) { float2 vp; }
 VSO main(VSI i) { VSO o; o.sp = float4((i.p/vp)*float2(2,-2)+float2(-1,1),0,1); o.uv=i.uv; o.c=i.c; return o; }
 )";
 
-    // PS: bilinear-sampled texture × vertex color.a (white texture → solid fill)
+    // PS: sampled texture × vertex colour. Font atlases and the 1x1 white
+    // texture are RGB=255, so multiplying by i.c keeps solid fills and glyphs
+    // unchanged while letting colour textures (e.g. TexPreview) show their RGB.
     const char kPS[] = R"(
 Texture2D tex : register(t0); SamplerState sam : register(s0);
 struct PSI { float4 sp : SV_POSITION; float2 uv : TEXCOORD; float4 c : COLOR; };
-float4 main(PSI i) : SV_TARGET { float4 t = tex.Sample(sam, i.uv); return float4(i.c.rgb, i.c.a*t.a); }
+float4 main(PSI i) : SV_TARGET { float4 t = tex.Sample(sam, i.uv); return float4(t.rgb * i.c.rgb, t.a * i.c.a); }
 )";
 }
 

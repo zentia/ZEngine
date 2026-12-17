@@ -13,6 +13,37 @@ namespace fs = std::filesystem;
 
 namespace ClientProj { namespace Tools {
 
+// ---- Integrity-level diagnostics -------------------------------------------
+// A Low Mandatory Level label on the exe (or an inherited one from a parent
+// directory) makes Windows launch this process with a low-integrity token.
+// UIPI then blocks DDE/COM requests to the desktop's Explorer (normally
+// medium/high integrity): every ShellExecute/SHOpenFolderAndSelectItems call
+// returns ERROR_ACCESS_DENIED (5 / 0x80070005), and an explorer.exe child
+// started from here fails DLL initialisation with 0xc0000142.
+inline bool IsLowIntegrity() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD needed = 0;
+    GetTokenInformation(token, TokenIntegrityLevel, nullptr, 0, &needed);
+    bool low = false;
+    if (needed) {
+        std::vector<unsigned char> buffer(needed);
+        DWORD written = 0;
+        if (GetTokenInformation(token, TokenIntegrityLevel, buffer.data(), needed, &written)) {
+            auto* label = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(buffer.data());
+            if (label->Label.Sid) {
+                DWORD rid = *GetSidSubAuthority(label->Label.Sid, 0);
+                low = rid < SECURITY_MANDATORY_MEDIUM_RID;
+            }
+        }
+    }
+    CloseHandle(token);
+    return low;
+}
+
+// Last ShellExecute error code, for a truthful status-bar message.
+inline int& LastShellError() { static int code = 0; return code; }
+
 // Resolve an exe on PATH
 inline std::string ResolveOnPath(const std::string& exeName) {
     char pathEnv[32768]; size_t len;
@@ -53,13 +84,6 @@ inline std::string ResolveUgit() {
     if (getenv_s(&len, localAppData, sizeof(localAppData), "LOCALAPPDATA") != 0)
         localAppData[0] = 0;
     std::string local(localAppData);
-    const char* cands[] = {
-        (local + "\\UGit\\bin\\ugit.bat").c_str(),
-        (local + "\\UGit\\bin\\ugit.exe").c_str(),
-        "C:\\Program Files\\UGit\\bin\\ugit.bat",
-        "C:\\Program Files\\UGit\\bin\\ugit.exe",
-    };
-    // Need static storage for the local paths... just search
     for (auto& s : {local + "\\UGit\\bin\\ugit.bat", local + "\\UGit\\bin\\ugit.exe"}) {
         if (fs::exists(s)) return s;
     }
@@ -69,15 +93,27 @@ inline std::string ResolveUgit() {
     return ResolveOnPath("ugit.bat");
 }
 
-inline std::string ResolveCodeBuddy() {
-    char localAppData[32768];
-    getenv_s(nullptr, localAppData, sizeof(localAppData), "LOCALAPPDATA");
+// VS Code (the real Code.exe, not the CodeBuddy CN fork).
+inline std::string ResolveVSCode() {
+    // UCRT on this machine (10.0.26100.9711) treats a null required_size as an
+    // invalid parameter: getenv_s(nullptr, ...) raises
+    // FAST_FAIL_INVALID_ARG (0xc0000409/5) via invoke_watson. Always pass
+    // &len and check the result before using the buffer.
+    char localAppData[32768]; size_t len;
+    if (getenv_s(&len, localAppData, sizeof(localAppData), "LOCALAPPDATA") != 0)
+        localAppData[0] = 0;
     std::string local(localAppData);
-    for (auto s : {local + "\\Programs\\CodeBuddy CN\\bin\\buddycn.cmd",
-                   local + "\\Programs\\CodeBuddy\\bin\\buddy.cmd"}) {
+    const std::vector<std::string> candidates = {
+        local + "\\Programs\\Microsoft VS Code\\Code.exe",
+        "C:\\Program Files\\Microsoft VS Code\\Code.exe",
+        "C:\\Program Files (x86)\\Microsoft VS Code\\Code.exe",
+    };
+    for (const auto& s : candidates) {
         if (fs::exists(s)) return s;
     }
-    return ResolveOnPath("buddycn.cmd");
+    auto onPath = ResolveOnPath("Code.exe");
+    if (!onPath.empty()) return onPath;
+    return ResolveOnPath("code.cmd");
 }
 
 inline std::string ResolveTortoiseProc() {
@@ -87,8 +123,31 @@ inline std::string ResolveTortoiseProc() {
     return fs::exists(fb) ? fb : "";
 }
 
-inline void OpenExplorer(const std::string& path) {
-    ShellExecuteA(nullptr, "open", "explorer.exe", ("\"" + path + "\"").c_str(), nullptr, SW_SHOW);
+// Open a folder in Explorer. Returns false when the shell refused the request
+// so callers can put a real error in the status bar instead of claiming success.
+//
+// Do NOT use ShellExecuteA("open", "explorer.exe", "\"path\"") here: that starts
+// a *new* Explorer process in this tool's activation context. On some machines
+// (this one included) that process fails DLL initialisation with 0xC0000142
+// (STATUS_DLL_INIT_FAILED) and Windows shows an "explorer.exe - Application
+// Error" dialog that looks like our tool crashed. Resolving the folder through
+// the shell instead lets the existing Explorer session service the request.
+inline bool OpenExplorer(const std::string& path) {
+    if (path.empty()) return false;
+
+    LastShellError() = 0;
+    auto tryVerb = [&path](const char* verb) -> bool {
+        HINSTANCE result = ShellExecuteA(nullptr, verb, path.c_str(),
+                                         nullptr, nullptr, SW_SHOWNORMAL);
+        // ShellExecute returns an error code <= 32 in the HINSTANCE on failure.
+        if (reinterpret_cast<INT_PTR>(result) > 32) return true;
+        LastShellError() = static_cast<int>(reinterpret_cast<INT_PTR>(result));
+        return false;
+    };
+
+    if (tryVerb("open"))    return true;
+    if (tryVerb("explore")) return true;
+    return false;
 }
 
 inline void OpenUrl(const std::string& url) {
@@ -96,8 +155,10 @@ inline void OpenUrl(const std::string& url) {
 }
 
 inline std::string ResolveCursor() {
-    char localAppData[32768];
-    getenv_s(nullptr, localAppData, sizeof(localAppData), "LOCALAPPDATA");
+    // Same UCRT invalid-parameter rule as ResolveVSCode().
+    char localAppData[32768]; size_t len;
+    if (getenv_s(&len, localAppData, sizeof(localAppData), "LOCALAPPDATA") != 0)
+        localAppData[0] = 0;
     std::string local(localAppData);
     for (auto s : {local + "\\Programs\\Cursor\\Cursor.exe",
                    local + "\\Programs\\cursor\\Cursor.exe"}) {
@@ -106,41 +167,37 @@ inline std::string ResolveCursor() {
     return ResolveOnPath("Cursor.exe");
 }
 
-inline void OpenInIde(const std::string& folderPath) {
-    // Single source of truth for the preference (C#-compatible storage).
-    const std::string ide = IdeSettings::Load();
+// Open a folder in a *specific* IDE ("cursor" or "vscode"). The optional IDE
+// preference only decides the default; callers can pass an explicit one so
+// both IDEs stay reachable without changing the preference first.
+inline bool OpenInIdeWith(const std::string& ide, const std::string& folderPath) {
+    if (folderPath.empty()) return false;
+    const bool cursor = IdeSettings::Normalize(ide) == "cursor";
 
-    if (ide == "cursor") {
-        auto cursor = ResolveCursor();
-        if (!cursor.empty()) {
-            ShellExecuteA(nullptr, "open", cursor.c_str(),
-                         ("\"" + folderPath + "\"").c_str(), nullptr, SW_SHOW);
-            return;
-        }
-        // Cursor not installed — fall through to the other IDE.
-        auto fallback = ResolveCodeBuddy();
-        if (!fallback.empty()) {
-            ShellExecuteA(nullptr, "open", fallback.c_str(),
-                         ("\"" + folderPath + "\"").c_str(), nullptr, SW_SHOW);
-            return;
-        }
-    } else {
-        auto codebuddy = ResolveCodeBuddy();
-        if (!codebuddy.empty()) {
-            ShellExecuteA(nullptr, "open", codebuddy.c_str(),
-                         ("\"" + folderPath + "\"").c_str(), nullptr, SW_SHOW);
-            return;
-        }
-        auto fallback = ResolveCursor();
-        if (!fallback.empty()) {
-            ShellExecuteA(nullptr, "open", fallback.c_str(),
-                         ("\"" + folderPath + "\"").c_str(), nullptr, SW_SHOW);
-            return;
-        }
-    }
+    auto launch = [&folderPath](const std::string& exe) -> bool {
+        if (exe.empty()) return false;
+        HINSTANCE result = ShellExecuteA(nullptr, "open", exe.c_str(),
+                                         ("\"" + folderPath + "\"").c_str(),
+                                         nullptr, SW_SHOW);
+        if (reinterpret_cast<INT_PTR>(result) > 32) return true;
+        LastShellError() = static_cast<int>(reinterpret_cast<INT_PTR>(result));
+        return false;
+    };
+
+    LastShellError() = 0;
+    const std::string primary  = cursor ? ResolveCursor() : ResolveVSCode();
+    const std::string fallback = cursor ? ResolveVSCode() : ResolveCursor();
+    if (launch(primary))  return true;
+    if (launch(fallback)) return true;   // chosen IDE missing — use the other
 
     // Neither IDE installed: at least show the folder.
     OpenExplorer(folderPath);
+    return false;
+}
+
+inline bool OpenInIde(const std::string& folderPath) {
+    // Single source of truth for the preference (C#-compatible storage).
+    return OpenInIdeWith(IdeSettings::Load(), folderPath);
 }
 
 inline void OpenPowerShellConsole(const std::string& workingDir, const std::string& command, const std::string& title) {
@@ -242,15 +299,8 @@ inline bool LaunchInWorkingCopy(const std::string& workingCopy, const std::strin
     return LaunchFile((fs::path(workingCopy) / relative).string());
 }
 
-// <wc>\GameCore\Build\build_win\GameCore.sln
-inline bool OpenGameCoreSolution(const std::string& workingCopy) {
-    return LaunchInWorkingCopy(workingCopy, "GameCore/Build/build_win/GameCore.sln");
-}
-
-// <wc>\Program\Project.sln
-inline bool OpenProgramSolution(const std::string& workingCopy) {
-    return LaunchInWorkingCopy(workingCopy, "Program/Project.sln");
-}
+// Visual Studio solution launchers were removed: the user works with Cursor
+// and VS Code only.
 
 // <wc>\Tools\ProtobufDatabin\Tools\DataTableConvGUI.exe
 inline bool OpenDataBin(const std::string& workingCopy) {

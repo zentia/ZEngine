@@ -12,6 +12,9 @@ inline std::string ConfigDir() {
 }
 
 inline std::string BranchPaths()    { return (std::filesystem::path(ConfigDir()) / "paths.json").string(); }
+// Explicit workspace roots (X:\OSGame, X:\OSGame1, …). When present this wins
+// over paths.json + auto-discovery; it is written by "Manage Workspaces".
+inline std::string Workspaces()      { return (std::filesystem::path(ConfigDir()) / "workspaces.json").string(); }
 inline std::string GitRepos()       { return (std::filesystem::path(ConfigDir()) / "git_repos.json").string(); }
 inline std::string GitTags()        { return (std::filesystem::path(ConfigDir()) / "git_tags.json").string(); }
 inline std::string Urls()           { return (std::filesystem::path(ConfigDir()) / "urls.json").string(); }

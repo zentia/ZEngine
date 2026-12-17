@@ -257,13 +257,13 @@ void TexPreviewWindow::OnMouseMove(const ZSlate::Vector2& screen_pos)
 
 ZSlate::FReply TexPreviewWindow::OnMouseButtonDown(const ZSlate::Vector2& pos, int btn)
 {
-    if (btn == 2) { m_IsPanning = true; m_LastMouseX = pos.x; m_LastMouseY = pos.y; return ZSlate::FReply::Handled(); }
+    if (btn == 1) { m_IsPanning = true; m_LastMouseX = pos.x; m_LastMouseY = pos.y; return ZSlate::FReply::Handled(); }
     return ZSlate::FReply::Unhandled();
 }
 
 ZSlate::FReply TexPreviewWindow::OnMouseButtonUp(const ZSlate::Vector2&, int btn)
 {
-    if (btn == 2 && m_IsPanning) { m_IsPanning = false; return ZSlate::FReply::Handled(); }
+    if (btn == 1 && m_IsPanning) { m_IsPanning = false; return ZSlate::FReply::Handled(); }
     return ZSlate::FReply::Unhandled();
 }
 
@@ -552,7 +552,7 @@ void TexPreviewWindow::OnSaveAsPNG()
 
     OPENFILENAMEW ofn {};
     ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = nullptr;
+    ofn.hwndOwner = m_DialogOwner;
     ofn.lpstrFilter = L"PNG (*.png)\0*.png\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
@@ -581,7 +581,7 @@ void TexPreviewWindow::OnKeyChar(unsigned int c)
 #ifdef _WIN32
     if (c == 'O' || c == 'o') {
         OPENFILENAMEA ofn {}; char path[MAX_PATH] {};
-        ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = nullptr;
+        ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = m_DialogOwner;
         ofn.lpstrFilter = "Texture Files (*.astc;*.bc7;*.pkm)\0*.astc;*.bc7;*.pkm\0All (*.*)\0*.*\0";
         ofn.lpstrFile = path; ofn.nMaxFile = MAX_PATH;
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;

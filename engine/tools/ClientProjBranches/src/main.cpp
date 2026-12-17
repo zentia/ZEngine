@@ -20,7 +20,8 @@
 #include "UI/MainApp.h"
 #include "UI/Tabs.h"
 #include "UI/BranchesTab.h"
-#include "UI/GitTab.h"
+// The old GitTab was merged into BranchesTab: one row is an OSGame workspace,
+// showing the Client_proj SVN branch and unity-engine-source git branch together.
 #include "UI/NotesTab.h"
 #include "UI/TipsTab.h"
 #include "UI/UrlsTab.h"
@@ -44,8 +45,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int nCmdShow)
 
     ZSlate::FStandaloneAppDesc desc;
     desc.Title       = "ClientProjBranches";
-    desc.Width       = 1024.0f;
-    desc.Height      = 768.0f;
+    desc.Width       = 1200.0f;
+    desc.Height      = 800.0f;
     desc.Font        = ZSlate::Win32::ESystemFont::Sans;
     desc.ShowCommand = nCmdShow;
     // IDI_ICON1 is defined by z_embed_app_icon() in CMakeLists.txt, which also
@@ -73,7 +74,6 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int nCmdShow)
     stackTrace->Initialize();
 
     auto branchesTab = std::make_shared<ClientProj::BranchesTab>();
-    auto gitTab      = std::make_shared<ClientProj::GitTab>();
     auto notesTab    = std::make_shared<ClientProj::NotesTab>();
     auto tipsTab     = std::make_shared<ClientProj::TipsTab>();
     auto urlsTab     = std::make_shared<ClientProj::UrlsTab>();
@@ -81,14 +81,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int nCmdShow)
 
     ClientProj::MainApp mainApp;
     mainApp.SetInputRouter(&app.GetInputRouter());
-    mainApp.AddTab("Branches",    branchesTab->GetRoot());
-    mainApp.AddTab("Git",         gitTab->GetRoot());
+    mainApp.AddTab("Workspaces",  branchesTab->GetRoot());
     mainApp.AddTab("Stack Trace", stackTrace->GetRoot());
     mainApp.AddTab("TODO",        notesTab->GetRoot());
     mainApp.AddTab("Tips",        tipsTab->GetRoot());
     mainApp.AddTab("URLs",        urlsTab->GetRoot());
     mainApp.AddTab("Settings",    settingsTab->GetRoot());
-    mainApp.SelectTab(0);  // Start on Branches tab
+    mainApp.SelectTab(0);  // Start on the merged Workspaces tab
     printf("UI initialized\n"); fflush(stdout);
 
     // ---- Host hooks ----
