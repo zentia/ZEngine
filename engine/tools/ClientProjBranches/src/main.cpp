@@ -45,8 +45,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int nCmdShow)
 
     ZSlate::FStandaloneAppDesc desc;
     desc.Title       = "ClientProjBranches";
-    desc.Width       = 1024.0f;
-    desc.Height      = 768.0f;
+    desc.Width       = 1200.0f;
+    desc.Height      = 800.0f;
     desc.Font        = ZSlate::Win32::ESystemFont::Sans;
     desc.ShowCommand = nCmdShow;
     // IDI_ICON1 is defined by z_embed_app_icon() in CMakeLists.txt, which also

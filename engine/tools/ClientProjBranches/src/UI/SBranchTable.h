@@ -37,18 +37,18 @@ public:
         auto header = std::make_shared<ZSlate::SHeaderRow>();
         // SHeaderRow reserves 28px per column for the sort-arrow gutter.
         header->Columns = {
-            {"Drive",          55.0f,  45.0f},
-            {"Workspace",     145.0f, 100.0f},
-            {"Project (SVN)", 225.0f, 140.0f},
-            {"Revision",       90.0f,  70.0f},
-            {"Engine (Git)",  245.0f, 150.0f},
-            {"Head",           90.0f,  60.0f},
+            {"Drive",          60.0f,  50.0f},
+            {"Workspace",     165.0f, 110.0f},
+            {"Project (SVN)", 255.0f, 160.0f},
+            {"Revision",       95.0f,  75.0f},
+            {"Engine (Git)",  280.0f, 170.0f},
+            {"Head",           95.0f,  65.0f},
         };
-        header->RowHeight = 28.0f;
-        header->FontSize = 13.0f;
+        header->RowHeight = 32.0f;
+        header->FontSize = 15.0f;
 
         SetHeaderRow(header);
-        ItemHeight = 28.0f;
+        ItemHeight = 32.0f;
     }
 
     // ---- Data ----------------------------------------------------------------
@@ -71,7 +71,7 @@ public:
 
     ZSlate::Vector2 ComputeDesiredSize() const override
     {
-        return ZSlate::Vector2(std::max(HeaderWidth(), 920.0f),
+        return ZSlate::Vector2(std::max(HeaderWidth(), 1000.0f),
                                GetHeaderHeight() + ItemHeight * static_cast<float>(GetRowCount()));
     }
 
@@ -114,7 +114,7 @@ public:
 
         ctx.Renderer->PushClipRect(ZSlate::UIRect(r.x, viewTop, r.w, viewH));
 
-        const float fontSize = 13.0f;
+        const float fontSize = 15.0f;
         const int32_t n = GetRowCount();
         for (int32_t i = 0; i < n; ++i)
         {
@@ -159,7 +159,7 @@ public:
             ZSlate::UIRect er(r.x, viewTop + 12.0f, r.w, 24.0f);
             ctx.Renderer->DrawTextLabel(er,
                 "No OSGame workspaces found. Use 'Manage Workspaces' to add scan directories.",
-                13.0f, ZSlate::UIColor(0.55f, 0.60f, 0.70f, 1.0f),
+                15.0f, ZSlate::UIColor(0.55f, 0.60f, 0.70f, 1.0f),
                 ZSlate::TextAnchor::MiddleCenter, ZSlate::TextWrapMode::NoWrap, nullptr);
         }
     }

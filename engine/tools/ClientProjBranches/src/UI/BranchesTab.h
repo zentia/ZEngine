@@ -67,6 +67,7 @@ private:
 
     const WorkspaceProbe::Row* SelectedRow() const;
     std::string SelectedProject() const;
+    void OpenFolderWithStatus(const std::string& path, const std::string& label);
     void RunGitCommand(const WorkspaceProbe::Row& row, const std::string& command);
     void OpenUgit(const WorkspaceProbe::Row& row, const std::string& verb);
 
@@ -107,7 +108,7 @@ public:
 
 // Helper
 inline std::shared_ptr<ZSlate::SButton> BMakeBtn(const std::string& text, std::function<void()> cb,
-                                                  float fontSize = 13.0f) {
+                                                  float fontSize = 15.0f) {
     auto btn = std::make_shared<ZSlate::SButton>();
     btn->NormalColor  = ZSlate::UIColor(0.32f, 0.38f, 0.48f, 1.0f);
     btn->HoverColor   = ZSlate::UIColor(0.42f, 0.52f, 0.66f, 1.0f);
@@ -122,7 +123,7 @@ inline std::shared_ptr<ZSlate::SButton> BMakeBtn(const std::string& text, std::f
 
 // Primary action button (slightly accented)
 inline std::shared_ptr<ZSlate::SButton> BMakeBtnPrimary(const std::string& text, std::function<void()> cb,
-                                                        float fontSize = 13.0f) {
+                                                        float fontSize = 15.0f) {
     auto btn = BMakeBtn(text, std::move(cb), fontSize);
     btn->NormalColor  = ZSlate::UIColor(0.20f, 0.45f, 0.78f, 1.0f);
     btn->HoverColor   = ZSlate::UIColor(0.28f, 0.55f, 0.88f, 1.0f);
@@ -165,10 +166,10 @@ inline BranchesTab::BranchesTab()
     m_PathDataSource = std::make_shared<ZSlate::TSimpleListViewDataSource<std::string>>(std::vector<std::string>{});
     m_PathListView = std::make_shared<ZSlate::SListView<std::string>>();
     m_PathListView->SetDataSource(m_PathDataSource);
-    m_PathListView->ItemHeight = 26.0f;
+    m_PathListView->ItemHeight = 30.0f;
     m_PathListView->SetOnGenerateItemWidget([](const std::string& item, int32_t, const auto&) {
         auto w = std::make_shared<ZSlate::STextBlock>();
-        w->Text = item; w->FontSize = 14.0f;
+        w->Text = item; w->FontSize = 16.0f;
         w->Color = ZSlate::UIColor(0.85f, 0.88f, 0.92f, 1.0f);
         return w;
     });
@@ -187,21 +188,21 @@ inline void BranchesTab::BuildUI() {
     // ---- Top bar: Filter ----
     auto topBar = std::make_shared<ZSlate::SHorizontalBox>();
     auto filterLabel = std::make_shared<ZSlate::STextBlock>();
-    filterLabel->Text = "Filter:"; filterLabel->FontSize = 14.0f;
+    filterLabel->Text = "Filter:"; filterLabel->FontSize = 16.0f;
     filterLabel->Color = ZSlate::UIColor(0.75f, 0.80f, 0.90f, 1.0f);
     topBar->AddSlot(filterLabel);
     topBar->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(8, 1)));
 
     m_FilterBox = std::make_shared<ZSlate::SEditableTextBox>();
-    m_FilterBox->MinWidth = 280.0f;
-    m_FilterBox->FontSize = 14.0f;
+    m_FilterBox->MinWidth = 320.0f;
+    m_FilterBox->FontSize = 16.0f;
     m_FilterBox->OnTextChanged = [this](const std::string& text) { OnFilterChanged(text); };
     topBar->AddSlot(m_FilterBox);
     topBar->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(16, 1)));
 
     auto hint = std::make_shared<ZSlate::STextBlock>();
     hint->Text = "One row = one OSGame workspace. Right-click for SVN/Git actions.";
-    hint->FontSize = 12.0f;
+    hint->FontSize = 13.0f;
     hint->Color = ZSlate::UIColor(0.55f, 0.60f, 0.70f, 1.0f);
     topBar->AddSlot(hint);
     m_Root->AddSlot(topBar);
@@ -243,7 +244,7 @@ inline void BranchesTab::BuildUI() {
     m_Root->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(0, 4)));
     m_StatusLabel = std::make_shared<ZSlate::STextBlock>();
     m_StatusLabel->Text = "Ready";
-    m_StatusLabel->FontSize = 13.0f;
+    m_StatusLabel->FontSize = 15.0f;
     m_StatusLabel->Color = ZSlate::UIColor(0.70f, 0.75f, 0.85f, 1.0f);
     m_Root->AddSlot(m_StatusLabel);
 }
@@ -254,7 +255,7 @@ inline void BranchesTab::BuildPathManager() {
     auto titleBar = std::make_shared<ZSlate::SHorizontalBox>();
     auto title = std::make_shared<ZSlate::STextBlock>();
     title->Text = "Workspace Roots";
-    title->FontSize = 16.0f;
+    title->FontSize = 18.0f;
     title->Color = ZSlate::UIColor(0.95f, 0.97f, 1.0f, 1.0f);
     titleBar->AddSlot(title);
     titleBar->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(16, 1)));
@@ -272,7 +273,7 @@ inline void BranchesTab::BuildPathManager() {
 
     auto hint = std::make_shared<ZSlate::STextBlock>();
     hint->Text = "  Workspace dirs to scan (e.g. E:\\OSGame1) — each holds Client_proj (SVN) + unity-engine-source (Git)";
-    hint->FontSize = 12.0f;
+    hint->FontSize = 13.0f;
     hint->Color = ZSlate::UIColor(0.5f, 0.55f, 0.65f, 1.0f);
     m_PathManagerPanel->AddSlot(hint);
     m_PathManagerPanel->AddSlot(std::make_shared<ZSlate::SSpacer>(ZSlate::Vector2(0, 4)));
@@ -282,7 +283,7 @@ inline void BranchesTab::BuildPathManager() {
 
     m_PathStatus = std::make_shared<ZSlate::STextBlock>();
     m_PathStatus->Text = std::to_string(m_Paths.size()) + " workspace root(s)";
-    m_PathStatus->FontSize = 13.0f;
+    m_PathStatus->FontSize = 15.0f;
     m_PathStatus->Color = ZSlate::UIColor(0.45f, 0.5f, 0.6f, 1.0f);
     m_PathManagerPanel->AddSlot(m_PathStatus);
 
@@ -294,13 +295,13 @@ inline void BranchesTab::DoRebuild() {
 
     auto topBar = std::make_shared<ZSlate::SHorizontalBox>();
     auto filterLabel = std::make_shared<ZSlate::STextBlock>();
-    filterLabel->Text = "Filter:"; filterLabel->FontSize = 14.0f;
+    filterLabel->Text = "Filter:"; filterLabel->FontSize = 16.0f;
     filterLabel->Color = ZSlate::UIColor(0.6f, 0.65f, 0.75f, 1.0f);
     topBar->AddSlot(filterLabel);
 
     m_FilterBox = std::make_shared<ZSlate::SEditableTextBox>();
-    m_FilterBox->MinWidth = 240.0f;
-    m_FilterBox->FontSize = 14.0f;
+    m_FilterBox->MinWidth = 280.0f;
+    m_FilterBox->FontSize = 16.0f;
     m_FilterBox->SetText(m_FilterText);
     m_FilterBox->OnTextChanged = [this](const std::string& text) { OnFilterChanged(text); };
     topBar->AddSlot(m_FilterBox);
@@ -308,7 +309,7 @@ inline void BranchesTab::DoRebuild() {
 
     auto hint = std::make_shared<ZSlate::STextBlock>();
     hint->Text = "One row = one OSGame workspace. Right-click for SVN/Git actions.";
-    hint->FontSize = 12.0f;
+    hint->FontSize = 13.0f;
     hint->Color = ZSlate::UIColor(0.45f, 0.5f, 0.6f, 1.0f);
     topBar->AddSlot(hint);
     newRoot->AddSlot(topBar);
@@ -409,6 +410,11 @@ inline std::string BranchesTab::SelectedProject() const {
     return row->ProjectPath.empty() ? row->Root : row->ProjectPath;
 }
 
+inline void BranchesTab::OpenFolderWithStatus(const std::string& path, const std::string& label) {
+    if (Tools::OpenExplorer(path)) m_StatusLabel->Text = label + ": " + path;
+    else m_StatusLabel->Text = "Explorer failed to open: " + path;
+}
+
 inline void BranchesTab::TogglePathManager() {
     m_PathManagerVisible = !m_PathManagerVisible;
     if (m_PathManagerVisible) {
@@ -453,8 +459,7 @@ inline void BranchesTab::OnRefresh() { RefreshAsync(); }
 inline void BranchesTab::OnOpenExplorer() {
     const std::string path = SelectedProject();
     if (path.empty()) { m_StatusLabel->Text = "Select a workspace first"; return; }
-    Tools::OpenExplorer(path);
-    m_StatusLabel->Text = "Opened: " + path;
+    OpenFolderWithStatus(path, "Opened");
 }
 
 inline void BranchesTab::OnOpenIde() {
@@ -468,8 +473,7 @@ inline void BranchesTab::OnOpenEngine() {
     const auto* row = SelectedRow();
     if (!row) { m_StatusLabel->Text = "Select a workspace first"; return; }
     const std::string path = row->EnginePath.empty() ? row->Root : row->EnginePath;
-    Tools::OpenExplorer(path);
-    m_StatusLabel->Text = "Opened engine: " + path;
+    OpenFolderWithStatus(path, "Opened engine");
 }
 
 inline void BranchesTab::OnSvnUpdate() {
@@ -625,18 +629,14 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
 
     switch (cmd) {
     case 1: // Open workspace root
-        Tools::OpenExplorer(item.Root);
-        m_StatusLabel->Text = "Opened: " + item.Root;
+        OpenFolderWithStatus(item.Root, "Opened");
         break;
     case 3: // Open project (Client_proj)
-        Tools::OpenExplorer(project);
-        m_StatusLabel->Text = "Opened: " + project;
+        OpenFolderWithStatus(project, "Opened");
         break;
     case 26: // Open engine folder
-        if (!item.EnginePath.empty()) {
-            Tools::OpenExplorer(item.EnginePath);
-            m_StatusLabel->Text = "Opened: " + item.EnginePath;
-        } else m_StatusLabel->Text = "No unity-engine-source in " + item.Root;
+        if (!item.EnginePath.empty()) OpenFolderWithStatus(item.EnginePath, "Opened");
+        else m_StatusLabel->Text = "No unity-engine-source in " + item.Root;
         break;
     case 27:
         Tools::OpenInIde(project);
@@ -770,8 +770,7 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
 inline void BranchesTab::OnRowDoubleClick(int32_t index) {
     if (index < 0 || index >= (int32_t)m_FilteredItems.size()) return;
     const std::string path = m_FilteredItems[index].Root;
-    Tools::OpenExplorer(path);
-    m_StatusLabel->Text = "Opened: " + path;
+    OpenFolderWithStatus(path, "Opened");
 }
 
 inline void BranchesTab::SaveGridLayout() {

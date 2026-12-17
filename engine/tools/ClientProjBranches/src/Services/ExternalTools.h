@@ -85,8 +85,28 @@ inline std::string ResolveTortoiseProc() {
     return fs::exists(fb) ? fb : "";
 }
 
-inline void OpenExplorer(const std::string& path) {
-    ShellExecuteA(nullptr, "open", "explorer.exe", ("\"" + path + "\"").c_str(), nullptr, SW_SHOW);
+// Open a folder in Explorer. Returns false when the shell refused the request
+// so callers can put a real error in the status bar instead of claiming success.
+//
+// Do NOT use ShellExecuteA("open", "explorer.exe", "\"path\"") here: that starts
+// a *new* Explorer process in this tool's activation context. On some machines
+// (this one included) that process fails DLL initialisation with 0xC0000142
+// (STATUS_DLL_INIT_FAILED) and Windows shows an "explorer.exe - Application
+// Error" dialog that looks like our tool crashed. Resolving the folder through
+// the shell instead lets the existing Explorer session service the request.
+inline bool OpenExplorer(const std::string& path) {
+    if (path.empty()) return false;
+
+    auto tryVerb = [&path](const char* verb) -> bool {
+        HINSTANCE result = ShellExecuteA(nullptr, verb, path.c_str(),
+                                         nullptr, nullptr, SW_SHOWNORMAL);
+        // ShellExecute returns an error code <= 32 in the HINSTANCE on failure.
+        return reinterpret_cast<INT_PTR>(result) > 32;
+    };
+
+    if (tryVerb("open"))    return true;
+    if (tryVerb("explore")) return true;
+    return false;
 }
 
 inline void OpenUrl(const std::string& url) {
