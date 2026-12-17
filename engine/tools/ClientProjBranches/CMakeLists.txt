@@ -71,3 +71,24 @@ add_custom_command(TARGET ClientProjBranches POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "$ENV{LOCALAPPDATA}/ClientProjBranches"
 )
+
+# Re-apply the integrity label after every link.
+#
+# This repo root carries an inheritable "Mandatory Label\Low Mandatory
+# Level:(OI)(CI)(NW)" ACE, so a freshly linked exe inherits a low-integrity
+# label and Windows launches the tool with a low-integrity token. UIPI then
+# blocks DDE/COM to the desktop's Explorer (medium/high integrity): every
+# ShellExecute / SHOpenFolderAndSelectItems call fails with ACCESS_DENIED (5 /
+# 0x80070005), and an explorer.exe child fails DLL init with 0xc0000142.
+# Setting the exe to High keeps it at the user's normal integrity level.
+# Do NOT relabel the directory: a higher label would make NO_WRITE_UP reject
+# writes from low-integrity build/agent processes.
+#
+# icacls is part of Windows (System32). Needs SeRelabelPrivilege; the build
+# fails loudly if it is unavailable, which is preferable to a silently broken
+# Explorer integration.
+add_custom_command(TARGET ClientProjBranches POST_BUILD
+    COMMAND icacls "$<TARGET_FILE:ClientProjBranches>" /setintegritylevel H
+    COMMENT "Setting High mandatory integrity label on ClientProjBranches.exe"
+    VERBATIM
+)
