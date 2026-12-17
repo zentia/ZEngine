@@ -14,6 +14,7 @@
 //
 
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace zcore {
@@ -33,6 +34,12 @@ inline size_t ReadFilePrefix(const char* path, void* buf, size_t size) {
 
 inline size_t ReadFilePrefix(const std::string& path, void* buf, size_t size) {
     return ReadFilePrefix(path.c_str(), buf, size);
+}
+
+// Callers in the resource layer hold std::filesystem::path; keep the C FILE*
+// implementation as the single path (no iostream dependency, see file header).
+inline size_t ReadFilePrefix(const std::filesystem::path& path, void* buf, size_t size) {
+    return ReadFilePrefix(path.string(), buf, size);
 }
 
 /**
@@ -94,6 +101,8 @@ public:
     explicit ZFileReader(const char* path) {
         m_file = fopen(path, "rb");
     }
+
+    explicit ZFileReader(const std::filesystem::path& path) : ZFileReader(path.string()) {}
 
     ~ZFileReader() { close(); }
 
