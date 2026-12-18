@@ -19,15 +19,20 @@
   "skybox": {
     "mode": "panorama",
     "projection": "equirectangular_2_1",
-    "panorama_image": "assets/sky_panorama_autumn.jpg",
-    "panorama_sha256": null,
-    "projection_fidelity": "approximate —— 橙粉晚霞氛围图，用于天穹球/背景，不做几何测量",
+    "panorama_image": "assets/sky_panorama.jpg",
+    "panorama_sha256": "c327ebed913ec1dbfcd15497641a6991367dc298bf28591b8e1359c070aaf92e",
+    "panorama_size_px": [2048, 1024],
+    "projection_fidelity": "approximate —— 暂用星海深蓝夜空占位，秋日橙粉晚霞全景待混元额度恢复后替换",
+    "top_color": [0.14, 0.09, 0.14, 1.0],
+    "horizon_color": [0.82, 0.48, 0.40, 1.0],
+    "bottom_color": [0.20, 0.12, 0.14, 1.0],
     "exposure": 1.1,
     "rotation_deg": 0.0,
     "fog": {
       "enabled": 1,
       "mode": 3,
       "density": 0.004,
+      "color": [0.82, 0.62, 0.50, 1.0],
       "linear_start": 0.0,
       "linear_end": 260.0
     }
@@ -38,6 +43,11 @@
     "color_grading": {
       "white_balance_temperature": 5600,
       "white_balance_tint": 6,
+      "global_saturation": [1.02, 1.0, 1.04, 1.0],
+      "global_contrast": [1.02, 1.02, 1.02, 1.0],
+      "global_gamma": [1.0, 1.0, 1.0, 1.0],
+      "global_gain": [1.0, 1.0, 1.0, 1.0],
+      "global_offset": [0.0, 0.0, 0.0, 0.0],
       "blue_correction": 0.45,
       "expand_gamut": 1,
       "tone_curve_type": 3
@@ -49,7 +59,8 @@
       "intensity": 0.45,
       "diffusion": 0.8,
       "firefly_removal_strength": 1,
-      "clamp": 65472
+      "clamp": 65472,
+      "tint": [0.95, 0.72, 0.55, 1.0]
     },
     "lut": {
       "texture": null,
@@ -61,14 +72,17 @@
     "frame": { "color": [0.55, 0.38, 0.20, 1.0] },
     "anchor_seat_home": { "color": [0.78, 0.70, 0.64, 1.0] },
     "anchor_seat_guest": { "color": [0.78, 0.70, 0.64, 1.0] },
-    "anchor_info_plinth": { "color": [0.78, 0.70, 0.64, 1.0] },
     "sky_gradient": { "color": [0.85, 0.55, 0.48, 1.0] },
-    "zboard_deco_nw": { "color": [0.62, 0.42, 0.34, 1.0] },
-    "zboard_deco_se": { "color": [0.62, 0.42, 0.34, 1.0] },
-    "zboard_deco_n": { "color": [0.82, 0.55, 0.32, 1.0] },
-    "zboard_orb_s": { "color": [0.90, 0.69, 0.49, 1.0] },
-    "zboard_lantern_w": { "color": [0.95, 0.75, 0.50, 1.0] },
-    "zboard_lantern_e": { "color": [0.95, 0.75, 0.50, 1.0] }
+    "zboard_deco_maple": { "color": [0.72, 0.30, 0.22, 1.0] },
+    "zboard_deco_cart": { "color": [0.55, 0.38, 0.20, 1.0] },
+    "zboard_deco_table": { "color": [0.62, 0.60, 0.56, 1.0] },
+    "zboard_deco_rock_ledge": { "color": [0.42, 0.55, 0.48, 1.0] },
+    "zboard_deco_swing": { "color": [0.55, 0.38, 0.20, 1.0] },
+    "zboard_deco_lantern_trunk": { "color": [0.90, 0.69, 0.49, 1.0] },
+    "zboard_deco_bird_nest": { "color": [0.60, 0.50, 0.35, 1.0] },
+    "zboard_deco_bamboo_hat": { "color": [0.70, 0.62, 0.40, 1.0] },
+    "zboard_deco_fence_stones": { "color": [0.45, 0.58, 0.45, 1.0] },
+    "zboard_deco_autumn_leaves": { "color": [0.78, 0.42, 0.30, 1.0] }
   },
   "volume": {
     "enabled": true,
@@ -80,7 +94,21 @@
     "script_file_id": 11500000,
     "template_source": "build/scene_template.unity",
     "template_document": "114 &126173803",
-    "external_ref_policy": "把模板里所有指向 AC10 场景对象的 fileID（UserDefinedBounds / Root / m_GameObject）改成 {fileID: 0} 或新分配的本地 ID，避免悬空引用"
+    "external_ref_policy": "把模板里所有指向 AC10 场景对象的 fileID（UserDefinedBounds / Root / m_GameObject）改成 {fileID: 0} 或新分配的本地 ID，避免悬空引用",
+    "override_keys": [
+      "PostEffect.ExposureValue",
+      "PostEffect.TonemapMode",
+      "PostEffect.ColorGrading.*",
+      "PostEffect.EnableBloom",
+      "PostEffect.BloomThreshold",
+      "PostEffect.BloomSoftKnee",
+      "PostEffect.BloomIntensity",
+      "PostEffect.BloomDiffusion",
+      "PostEffect.BloomTint",
+      "isGlobal",
+      "weight",
+      "priority"
+    ]
   },
   "lighting": {
     "directional_color": [1.0, 0.80, 0.60, 1.0],
@@ -92,6 +120,15 @@
   "ai_generation_contract": {
     "source_image_sha256": "35807c54305f5524c06e0f422271891bbfd13d97d819c292cdbda0ce5a5c5a3b",
     "color_extraction": "PIL 64x64 降采样主色统计，非精确取色",
-    "honesty_note": "单目抽色是氛围参考，不承诺与截图 1:1 颜色一致；精确对色需 Unity 侧锁机位渲染比对"
+    "honesty_note": "单目抽色是氛围参考，不承诺与截图 1:1 颜色一致；精确对色需 Unity 侧锁机位渲染比对",
+    "expected_fields": [
+      "concept",
+      "palette",
+      "skybox",
+      "post_processing",
+      "materials",
+      "volume",
+      "lighting"
+    ]
   }
 }

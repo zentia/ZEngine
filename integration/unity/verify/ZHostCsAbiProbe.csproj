@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A3 的离线 C# 验证：直接编译 UPM 包里零 UnityEngine 依赖的源文件，
+    通过真实 P/Invoke 加载 ZEngineHost.dll。这样在没有 Unity 编辑器的机器上
+    也能验证结构体布局、ABI 协商、接口注册表和渲染事件回调链路。
+    ZHostABI.generated.cs 由 ZHeaderTool.py bindings 生成，必须与手写部分一起编译。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>ZHostCsAbiProbe</AssemblyName>
+    <RootNamespace>ZHostCsAbiProbe</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../com.zengine.host/Runtime/ZHostABI.cs" />
+    <Compile Include="../com.zengine.host/Runtime/ZHostABI.generated.cs" />
+    <Compile Include="../com.zengine.host/Runtime/ZHostSession.cs" />
+  </ItemGroup>
+</Project>

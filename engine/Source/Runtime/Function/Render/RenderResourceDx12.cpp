@@ -386,6 +386,36 @@ namespace
         MeshMaterialUniform ubo {};
         FillMaterialUniformBytes(material, entity, reinterpret_cast<uint8_t*>(&ubo));
 
+        {
+            static int s_probe = 0;
+            if (s_probe++ < 8)
+            {
+                uint32_t defaults_nonzero = 0;
+                for (uint32_t i = 0; i < ZEngine::ShaderLab::k_ShaderPropertyBlobBytes; ++i)
+                {
+                    if (material.property_defaults.bytes[i] != 0) ++defaults_nonzero;
+                }
+                uint32_t ubo_nonzero = 0;
+                const uint8_t* ub = reinterpret_cast<const uint8_t*>(&ubo);
+                for (uint32_t i = 0; i < sizeof(MeshMaterialUniform); ++i)
+                {
+                    if (ub[i] != 0) ++ubo_nonzero;
+                }
+                LOG_INFO(ZRender,
+                         "DX12 MatUBO cpu probe: shaderlabLayout={} defaultsNonZero={}/{} uboNonZero={}/{} "
+                         "entityBase=({:.3f},{:.3f},{:.3f},{:.3f}) uboBase=({:.3f},{:.3f},{:.3f},{:.3f}) "
+                         "metallic={:.3f} roughness={:.3f} normalScale={:.3f}",
+                         material.shaderlab_property_layout, defaults_nonzero,
+                         ZEngine::ShaderLab::k_ShaderPropertyBlobBytes, ubo_nonzero,
+                         sizeof(MeshMaterialUniform),
+                         entity.m_BaseColorFactor.x, entity.m_BaseColorFactor.y,
+                         entity.m_BaseColorFactor.z, entity.m_BaseColorFactor.w,
+                         ubo.baseColorFactor.x, ubo.baseColorFactor.y,
+                         ubo.baseColorFactor.z, ubo.baseColorFactor.w,
+                         ubo.metallicFactor, ubo.roughnessFactor, ubo.normalScale);
+            }
+        }
+
         Dx12CreateGpuBufferFromStaging(rhi,
                                        sizeof(MeshMaterialUniform),
                                        RHI_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -987,6 +1017,29 @@ void RenderResource::MaterializeMaterialInstance(RHI* rhi, RenderEntity entity, 
     // 共享材质的默认值 + 这个 part 的 override，与 Vulkan 侧同一个 helper。
     MeshMaterialUniform ubo {};
     FillMaterialUniformBytes(instance, entity, reinterpret_cast<uint8_t*>(&ubo));
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 8)
+        {
+            uint32_t defaults_nonzero = 0;
+            for (uint32_t i = 0; i < ZEngine::ShaderLab::k_ShaderPropertyBlobBytes; ++i)
+                if (instance.property_defaults.bytes[i] != 0) ++defaults_nonzero;
+            uint32_t ubo_nonzero = 0;
+            const uint8_t* ub = reinterpret_cast<const uint8_t*>(&ubo);
+            for (uint32_t i = 0; i < sizeof(MeshMaterialUniform); ++i)
+                if (ub[i] != 0) ++ubo_nonzero;
+            LOG_INFO(ZRender,
+                     "DX12 MatInstance UBO probe: shaderlabLayout={} defaultsNonZero={} uboNonZero={} "
+                     "entityBase=({:.3f},{:.3f},{:.3f},{:.3f}) uboBase=({:.3f},{:.3f},{:.3f},{:.3f}) "
+                     "metallic={:.3f} roughness={:.3f} normalScale={:.3f}",
+                     instance.shaderlab_property_layout, defaults_nonzero, ubo_nonzero,
+                     entity.m_BaseColorFactor.x, entity.m_BaseColorFactor.y,
+                     entity.m_BaseColorFactor.z, entity.m_BaseColorFactor.w,
+                     ubo.baseColorFactor.x, ubo.baseColorFactor.y,
+                     ubo.baseColorFactor.z, ubo.baseColorFactor.w,
+                     ubo.metallicFactor, ubo.roughnessFactor, ubo.normalScale);
+        }
+    }
 
     const RHIDeviceSize buffer_size = sizeof(MeshMaterialUniform);
 

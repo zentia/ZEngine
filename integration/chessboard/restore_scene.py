@@ -489,33 +489,51 @@ def write_texture_meta(path: str, guid: str) -> None:
 # glb -> FBX（原始资产，与现网 235 个 FBX 同一管线）
 # --------------------------------------------------------------------------
 
-def write_fbx_meta(path: str, guid: str) -> None:
-    """写 ModelImporter 的 .meta（对齐现网 `lubanqiyao_xiantiao3.fbx.meta`）。
+def write_fbx_meta(path: str, guid: str, mesh_names: List[str] | None = None) -> None:
+    """写 ModelImporter 的 .meta（老式 `fileIDToRecycleName`，对齐现网 AC01）。
 
-    关键字段与现网一致：`meshes.fileIdsGeneration: 2`（Unity 按内容哈希生成
-    mesh fileID）、`bakeAxisConversion: 0`、`useFileScale: 1`、`weldVertices: 1`、
-    `tangentSpace.tangentImportMode: 3`（Unity 导入时算切线）。FBX 是美术源
-    资产，Unity 导入后 mesh 以 `type:3`（sub-asset）+ `fileID:4300000` 被引用。
+    关键：必须用**老式** `fileIDToRecycleName` 显式指定 mesh fileID=4300000，
+    不能用新式 `fileIdsGeneration: 2`。后者让 Unity 按**内容哈希**生成 64 位
+    mesh fileID（如 `4528893671346874181`），离线无法预测，导致场景里写死的
+    `fileID: 4300000` 引用丢失（2026-11-11 实测踩坑）。
+
+    超 65k 顶点拆分（2026-11-11 新增）：老式 meta 被 Unity 硬编码强制 16 位
+    索引，单 mesh 顶点 >= 65535 会在导入时被拆成 MeshPart 导致 fileID 丢失。
+    因此 glb_to_fbx.py 会在导出前把超 65k 顶点的 mesh 拆成多个子 mesh（命名
+    `node_0_part00`...），本函数按 `mesh_names` 生成 `4300000 + N` 序列映射。
+
+    mesh_names 默认 `["node_0"]`（单 mesh，混元 glb 单 node + Blender 导出名）。
+    多 mesh 时 fileID 从 4300000 起按顺序递增（现网实测：4300002/4300004 均
+    存在，证明序列式 fileID 可离线预测）。
     """
+    names = mesh_names or ["node_0"]
+    # fileIDToRecycleName 的 value：mesh 名（Unity 导入后按名字回收 fileID）
+    mesh_entries = "\n".join(
+        "    %d: %s" % (4300000 + i, n) for i, n in enumerate(names))
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(
             "fileFormatVersion: 2\n"
             "guid: %s\n"
+            "timeCreated: 1763366400\n"
+            "licenseType: Pro\n"
             "ModelImporter:\n"
-            "  serializedVersion: 22200\n"
-            "  internalIDToNameTable: []\n"
-            "  externalObjects: {}\n"
+            "  serializedVersion: 20\n"
+            "  fileIDToRecycleName:\n"
+            "    100000: //RootNode\n"
+            "    400000: //RootNode\n"
+            "    2300000: //RootNode\n"
+            "    3300000: //RootNode\n"
+            "%s\n"
+            "    11100000: //RootNode\n"
             "  materials:\n"
-            "    materialImportMode: 0\n"
+            "    importMaterials: 0\n"
             "    materialName: 0\n"
             "    materialSearch: 1\n"
-            "    materialLocation: 1\n"
             "  animations:\n"
             "    legacyGenerateAnimations: 4\n"
             "    bakeSimulation: 0\n"
             "    resampleCurves: 1\n"
             "    optimizeGameObjects: 0\n"
-            "    removeConstantScaleCurves: 0\n"
             "    motionNodeName: \n"
             "    rigImportErrors: \n"
             "    rigImportWarnings: \n"
@@ -523,65 +541,39 @@ def write_fbx_meta(path: str, guid: str) -> None:
             "    animationImportWarnings: \n"
             "    animationRetargetingWarnings: \n"
             "    animationDoRetargetingWarnings: 0\n"
-            "    importAnimatedCustomProperties: 0\n"
-            "    importConstraints: 0\n"
-            "    animationCompression: 1\n"
+            "    animationCompression: 4\n"
             "    animationRotationError: 0.5\n"
             "    animationPositionError: 0.5\n"
             "    animationScaleError: 0.5\n"
             "    animationWrapMode: 0\n"
             "    extraExposedTransformPaths: []\n"
-            "    extraUserProperties: []\n"
             "    clipAnimations: []\n"
             "    isReadable: 0\n"
             "  meshes:\n"
             "    lODScreenPercentages: []\n"
             "    globalScale: 1\n"
-            "    meshCompression: 0\n"
+            "    meshCompression: 2\n"
             "    addColliders: 0\n"
-            "    useSRGBMaterialColor: 1\n"
-            "    sortHierarchyByName: 1\n"
-            "    importPhysicalCameras: 1\n"
-            "    importVisibility: 1\n"
             "    importBlendShapes: 1\n"
-            "    importCameras: 1\n"
-            "    importLights: 1\n"
-            "    nodeNameCollisionStrategy: 1\n"
-            "    fileIdsGeneration: 2\n"
             "    swapUVChannels: 0\n"
             "    generateSecondaryUV: 0\n"
             "    useFileUnits: 1\n"
+            "    optimizeMeshForGPU: 1\n"
             "    keepQuads: 0\n"
             "    weldVertices: 1\n"
-            "    bakeAxisConversion: 0\n"
-            "    preserveHierarchy: 0\n"
-            "    skinWeightsMode: 0\n"
-            "    maxBonesPerVertex: 4\n"
-            "    minBoneWeight: 0.001\n"
-            "    optimizeBones: 1\n"
-            "    meshOptimizationFlags: -1\n"
-            "    indexFormat: 0\n"
             "    secondaryUVAngleDistortion: 8\n"
             "    secondaryUVAreaDistortion: 15.000001\n"
             "    secondaryUVHardAngle: 88\n"
-            "    secondaryUVMarginMethod: 1\n"
-            "    secondaryUVMinLightmapResolution: 40\n"
-            "    secondaryUVMinObjectScale: 1\n"
             "    secondaryUVPackMargin: 4\n"
             "    useFileScale: 1\n"
-            "    strictVertexDataChecks: 0\n"
             "  tangentSpace:\n"
             "    normalSmoothAngle: 60\n"
             "    normalImportMode: 0\n"
             "    tangentImportMode: 3\n"
-            "    normalCalculationMode: 4\n"
-            "    legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 0\n"
-            "    blendShapeNormalImportMode: 1\n"
-            "    normalSmoothingSource: 0\n"
-            "  referencedClips: []\n"
-            "  importAnimation: 1\n"
+            "  importAnimation: 0\n"
+            "  copyAvatar: 0\n"
             "  humanDescription:\n"
-            "    serializedVersion: 3\n"
+            "    serializedVersion: 2\n"
             "    human: []\n"
             "    skeleton: []\n"
             "    armTwist: 0.5\n"
@@ -591,30 +583,59 @@ def write_fbx_meta(path: str, guid: str) -> None:
             "    armStretch: 0.05\n"
             "    legStretch: 0.05\n"
             "    feetSpacing: 0\n"
-            "    globalScale: 1\n"
             "    rootMotionBoneName: \n"
+            "    rootMotionBoneRotation: {x: 0, y: 0, z: 0, w: 1}\n"
             "    hasTranslationDoF: 0\n"
             "    hasExtraRoot: 0\n"
             "    skeletonHasParents: 1\n"
             "  lastHumanDescriptionAvatarSource: {instanceID: 0}\n"
-            "  autoGenerateAvatarMappingIfUnspecified: 1\n"
-            "  animationType: 1\n"
+            "  animationType: 0\n"
             "  humanoidOversampling: 1\n"
-            "  avatarSetup: 0\n"
-            "  addHumanoidExtraRootOnlyWhenUsingAvatar: 1\n"
-            "  importBlendShapeDeformPercent: 1\n"
-            "  remapMaterialsIfMaterialImportModeIsNone: 0\n"
             "  additionalBone: 0\n"
             "  userData: \n"
             "  assetBundleName: \n"
-            "  assetBundleVariant: \n" % guid)
+            "  assetBundleVariant: \n"
+            "  enableSkin12: 0\n" % (guid, mesh_entries))
 
 
-def glb_to_fbx(glb_path: str, fbx_path: str, blender_exe: str | None = None) -> None:
+def semantic_name(asset_id: str) -> str:
+    """asset_id -> 现网语义名（PascalCase）。
+
+    `autumn_maple_tree` -> `AutumnMapleTree`，`rock_ledge` -> `RockLedge`。
+    只做机械的大小写转换，便于 FBX 命名对齐现网 `M_OS_ACxx_<语义名>_<序号>.fbx`
+    （语义名如 Grass / Lamp / Pine 本就是 PascalCase 英文）。
+    """
+    parts = [p for p in asset_id.split("_") if p]
+    return "".join(p[:1].upper() + p[1:] for p in parts)
+
+
+def fbx_mesh_name(ac_code: str, asset_id: str, seq: int) -> str:
+    """现网 Mesh 命名：M_OS_AC90_AutumnMapleTree_01.fbx（小写 .fbx，现网主流）"""
+    return "M_OS_%s_%s_%02d.fbx" % (ac_code, semantic_name(asset_id), seq)
+
+
+def fbx_tex_name(ac_code: str, asset_id: str, seq: int) -> str:
+    """现网贴图命名：T_OS_AC90_AutumnMapleTree_01.png"""
+    return "T_OS_%s_%s_%02d.png" % (ac_code, semantic_name(asset_id), seq)
+
+
+def fbx_mat_name(ac_code: str, asset_id: str, seq: int) -> str:
+    """现网材质命名：S_OS_AC90_AutumnMapleTree_01.mat"""
+    return "S_OS_%s_%s_%02d.mat" % (ac_code, semantic_name(asset_id), seq)
+
+
+def glb_to_fbx(glb_path: str, fbx_path: str, blender_exe: str | None = None,
+               scale: float = 1.0) -> List[str]:
     """用 Blender headless 把单个 glb 转成 FBX（局部坐标，不摆 anchor）。
 
     调用 `glb_to_fbx.py`（bpy 脚本），`import_scene.gltf` -> `export_scene.fbx`。
-    顶点保持 glb 局部坐标，摆放交给 Unity 场景 Transform。返回 None；失败抛
+    顶点保持 glb 局部坐标。超 65k 顶点的 mesh 会在导出前按面片拆成多个
+    < 65k 顶点的子 mesh（避免 Unity 导入时自动拆成 MeshPart 导致 fileID 丢失）。
+
+    scale：等比缩放烘焙到顶点坐标（混元输出是归一化单位模型，需放大到棋盘
+    尺寸；现网惯例是 FBX 几何就是实际尺寸，场景 Transform 恒 1:1）。默认 1.0。
+
+    返回 FBX 里 mesh 名列表（按导入顺序，对应 fileID 4300000+N）；失败抛
     RuntimeError（带 Blender stderr 尾行）。
     """
     exe = blender_exe or BLENDER_EXE
@@ -624,10 +645,24 @@ def glb_to_fbx(glb_path: str, fbx_path: str, blender_exe: str | None = None) -> 
     os.makedirs(os.path.dirname(fbx_path), exist_ok=True)
     cmd = [exe, "--background", "--python", GLB_TO_FBX_SCRIPT, "--",
            glb_path, fbx_path]
+    if scale != 1.0:
+        cmd += ["--scale", str(scale)]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0 or not os.path.isfile(fbx_path):
         tail = (proc.stderr or "").strip().splitlines()[-5:]
         raise RuntimeError("glb->fbx failed for %s: %s" % (glb_path, " / ".join(tail)))
+
+    # 解析 mesh 名列表（GLB_TO_FBX_MESHES: name0,name1,...）
+    mesh_names: List[str] = []
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("GLB_TO_FBX_MESHES:"):
+            mesh_names = [n.strip() for n in line.split(":", 1)[1].split(",") if n.strip()]
+            break
+    if not mesh_names:
+        raise RuntimeError(
+            "glb->fbx did not report mesh names for %s (stdout tail: %s)"
+            % (glb_path, (proc.stdout or "").strip().splitlines()[-3:]))
+    return mesh_names
 
 
 # --------------------------------------------------------------------------
@@ -904,14 +939,24 @@ def verify_scene_file(path: str, expect_roots: Sequence[int]) -> None:
 
 
 def _extract_texture(asset: Dict[str, Any], manifest_root: str,
-                     asset_out_dir: str) -> None:
-    """抽出 glb 内嵌 PNG 贴图 + TextureImporter .meta（GUID 派生）。"""
+                     asset_out_dir: str, use_fbx: bool = False,
+                     ac_code: str = "AC90", seq: int = 1) -> None:
+    """抽出 glb 内嵌 PNG 贴图 + TextureImporter .meta（GUID 派生）。
+
+    FBX 模式（use_fbx=True）落 `Textures/T_OS_<ac_code>_<语义名>_<seq>.png`，
+    对齐现网；.asset 模式平铺 `<asset_id>.png`（历史行为）。
+    """
     asset_id = asset["asset_id"]
     glb_path = os.path.join(manifest_root, asset["mesh"])
     data = external_mesh.read_bytes(glb_path)
     try:
         png = external_mesh.glb_embedded_texture(data)
-        tex_path = os.path.join(asset_out_dir, asset_id + ".png")
+        if use_fbx:
+            tex_dir = os.path.join(asset_out_dir, "Textures")
+            os.makedirs(tex_dir, exist_ok=True)
+            tex_path = os.path.join(tex_dir, fbx_tex_name(ac_code, asset_id, seq))
+        else:
+            tex_path = os.path.join(asset_out_dir, asset_id + ".png")
         with open(tex_path, "wb") as handle:
             handle.write(png)
         tex_guid = hashlib.sha256(("tex:" + asset_id).encode("utf-8")).hexdigest()[:32]
@@ -955,12 +1000,17 @@ def bake_asset(asset: Dict[str, Any], manifest_root: str,
 
 
 def bake_fbx(asset: Dict[str, Any], manifest_root: str,
-             asset_out_dir: str) -> str:
+             asset_out_dir: str, ac_code: str = "AC90",
+             seq: int = 1) -> str:
     """把一个 glb 转成 FBX 原始资产 + ModelImporter .meta，返回 FBX GUID。
 
     FBX 保持 glb 局部坐标（不摆 anchor，不烘 pivot），是「可复用原始资产」，
     与现网 235 个 FBX 同一管线。Unity 导入后 mesh 以 type:3 + fileID:4300000
-    被引用。贴图仍由调用方单独抽 PNG（FBX 不内嵌贴图字节）。
+    被引用（超 65k 顶点会拆成多个子 mesh，fileID 4300000+N）。贴图仍由调用方
+    单独抽 PNG（FBX 不内嵌贴图字节）。
+
+    asset_out_dir 是 SceneModels/<编号>_HD 的根（含 Mesh/ 子目录）；FBX 落
+    `Mesh/M_OS_<ac_code>_<语义名>_<seq>.fbx`，对齐现网命名。
     """
     asset_id = asset["asset_id"]
     glb_rel = asset["mesh"]
@@ -968,12 +1018,13 @@ def bake_fbx(asset: Dict[str, Any], manifest_root: str,
     if not os.path.isfile(glb_path):
         raise FileNotFoundError("missing glb: %s" % glb_path)
 
-    os.makedirs(asset_out_dir, exist_ok=True)
-    fbx_path = os.path.join(asset_out_dir, asset_id + ".fbx")
-    glb_to_fbx(glb_path, fbx_path)
+    mesh_dir = os.path.join(asset_out_dir, "Mesh")
+    os.makedirs(mesh_dir, exist_ok=True)
+    fbx_path = os.path.join(mesh_dir, fbx_mesh_name(ac_code, asset_id, seq))
+    mesh_names = glb_to_fbx(glb_path, fbx_path)
 
     guid = hashlib.sha256(("fbx:" + asset_id).encode("utf-8")).hexdigest()[:32]
-    write_fbx_meta(fbx_path + ".meta", guid)
+    write_fbx_meta(fbx_path + ".meta", guid, mesh_names)
     return guid
 
 
@@ -1000,8 +1051,9 @@ def build_restored_scene(profile: Dict[str, Any], manifest: Dict[str, Any],
                          manifest_root: str, asset_out_dir: str,
                          out_path: str, template_path: str | None,
                          use_fbx: bool = False,
+                         ac_code: str = "AC90",
                          placements_override: List[Dict[str, Any]] | None = None) -> None:
-    # 确定要烘焙哪些资产：output.reuse_asset_ids 为空 -> 烘焙全部 4 个 glb
+    # 确定要烘焙哪些资产：output.reuse_asset_ids 为空 -> 烘焙全部 glb
     assets = manifest["assets"]
     # placements：默认用 manifest 内置的；L2->L3 串联时用外部传入的
     # （assign.py 的 ir_to_placements 产出，来自 assigned scene-ir 节点）。
@@ -1022,13 +1074,20 @@ def build_restored_scene(profile: Dict[str, Any], manifest: Dict[str, Any],
 
     # 烘焙选中资产，得到 asset_id -> mesh guid
     # use_fbx=True 时转 FBX（原始资产，type:3 引用）；否则烘焙 .asset（type:2）
+    # 序号按「同语义名」递增：不同语义名各自从 01 开始（对齐现网 Grass_01/Grass_02）。
     mesh_guid: Dict[str, str] = {}
+    semantic_seq: Dict[str, int] = {}
     for asset_id in selected_ids:
         asset = asset_by_id[asset_id]
+        name = semantic_name(asset_id)
+        seq = semantic_seq.get(name, 0) + 1
+        semantic_seq[name] = seq
         if use_fbx:
-            guid = bake_fbx(asset, manifest_root, asset_out_dir)
+            guid = bake_fbx(asset, manifest_root, asset_out_dir,
+                            ac_code=ac_code, seq=seq)
             # FBX 模式仍抽出贴图 PNG（材质侧用）
-            _extract_texture(asset, manifest_root, asset_out_dir)
+            _extract_texture(asset, manifest_root, asset_out_dir,
+                             use_fbx=True, ac_code=ac_code, seq=seq)
         else:
             guid = bake_asset(asset, manifest_root, asset_out_dir, guids)
         mesh_guid[asset_id] = guid
@@ -1134,6 +1193,9 @@ def main() -> None:
     parser.add_argument("--to-fbx", action="store_true",
                         help="把 glb 转成 FBX 原始资产（type:3 引用），"
                              "对齐现网 235 个 FBX 的管线；默认烘焙 .asset（type:2）")
+    parser.add_argument("--ac-code", default="AC90",
+                        help="FBX 命名里的场景编号（M_OS_<ac-code>_<语义名>_<序号>.fbx），"
+                             "默认 AC90（秋日）")
     parser.add_argument("--placements", default="",
                         help="可选：外部 placements JSON（L2 assign.py 的 "
                              "--placements-out 产出），用于 L2->L3 串联；"
@@ -1154,14 +1216,17 @@ def main() -> None:
     out_path = args.out or os.path.join(
         ROOT, "build", "restored_scenes", profile_id + ".unity")
 
-    build_restored_scene(profile, manifest, guids, os.path.dirname(args.manifest),
+    # manifest 里的 mesh / texture 路径是相对 ROOT 的（external_mesh.build_manifest
+    # 原样透传 entry["mesh"]，如 assets/external_meshes/<id>.glb），不能用
+    # manifest 所在目录（build）当基准，否则会拼成 build/assets/... 而找不到文件。
+    build_restored_scene(profile, manifest, guids, ROOT,
                          args.asset_dir, out_path, args.template,
-                         use_fbx=args.to_fbx,
+                         use_fbx=args.to_fbx, ac_code=args.ac_code,
                          placements_override=placements_override)
     print("wrote scene -> %s" % out_path)
     print("baked assets -> %s" % args.asset_dir)
     if args.to_fbx:
-        print("mode: FBX (type:3, 原始资产，对齐现网管线)")
+        print("mode: FBX (type:3, 原始资产，对齐现网管线；ac-code=%s)" % args.ac_code)
     if placements_override is not None:
         print("placements: 外部输入 %d 个（L2->L3 串联）" % len(placements_override))
 

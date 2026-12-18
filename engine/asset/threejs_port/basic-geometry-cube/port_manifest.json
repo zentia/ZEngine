@@ -1,0 +1,42 @@
+{
+  "schema": "zengine.threejs-port.manifest/v1",
+  "input_sha256": "cc9398264778794b99dfa58f97ceda6bc2f2dec4dd6a01dd9df8220a177ce72c",
+  "artifacts": {
+    "geometry/g0.gltf": {
+      "sha256": "5e0f093840bbb6e3adf77faf827a94ad0ea3e778577398585980f078d4a06bd4",
+      "bytes": 843
+    },
+    "geometry/g0.bin": {
+      "sha256": "0f5941d8a5a9c62e913e70d7fb56bbf1db275f18354aed3a7056c558b670dfae",
+      "bytes": 912
+    },
+    "geometry/g0.mesh.zasset": {
+      "sha256": "9050f9959c08d4e050e04a1e58fcac75b8bc7a737d817e169261b2f57f8e6925",
+      "bytes": 3212
+    },
+    "materials/Material_0_0.mat": {
+      "sha256": "1c15824112851e8248830c9e331bcc2d18d2eec8081203d44ff46a51b5296899",
+      "bytes": 1163
+    },
+    "main.scene": {
+      "sha256": "275a5f141bd087852ce2627e51e4797d56b8adf6f06952c5e74a42210c3178cb",
+      "bytes": 5190
+    },
+    "lighting.recommended.json": {
+      "sha256": "f27f2bc720c609b1ee1c162878620622183d2e977a880b611b8a13b39a60a19c",
+      "bytes": 978
+    },
+    "port.ir.json": {
+      "sha256": "f2cc15e61100ecfefc72e54a51c80d1e288f45b4d60ce7117bec9e73ed42723c",
+      "bytes": 4547
+    }
+  },
+  "warnings": [
+    "AmbientLight has no per-object ZEngine component (LightComponent is Point/Spot only); recorded in lighting.recommended.json for GlobalRenderingRes.",
+    "light 'DirectionalLight': three.js distance=0 means infinite range; clamped to ZEngine radius=100.",
+    "DirectionalLight '?' downgraded to a POINT light: LightComponent only has Point/Spot (LightComponent.h:23-24). For a true directional light, set GlobalRenderingRes.m_DirectionalLight by hand -- see lighting.recommended.json.",
+    "camera near/far are NOT serialized by CameraComponent (CameraComponent.h:114-119); kept in IR only, set them at runtime via SetNearClipPlane/SetFarClipPlane.",
+    "no script_map: animate() must be rewritten as Behaviour.OnUpdate(dt) by hand."
+  ],
+  "baker_report": "E:\\Engine\\ZEngine\\build\\_threejs_port_real\\basic-geometry-cube\\baker_report.json"
+}

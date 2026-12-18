@@ -64,6 +64,24 @@ MANIFEST_NAME = "external_mesh.manifest.json"
 MANIFEST_SCHEMA = "zengine.chessboard.external-mesh-manifest/v1"
 PIVOT_EPSILON = 1.0e-4
 
+
+def manifest_name_for_style(style_path: str) -> str:
+    """按 style-pack 文件名派生 manifest 名，隔离多主题产物。
+
+    - 默认 `style-pack.json` -> `external_mesh.manifest.json`（向后兼容）
+    - `style-pack-autumn.json` -> `external_mesh.autumn.manifest.json`
+    - `style-pack-foo-bar.json` -> `external_mesh.foo-bar.manifest.json`
+    """
+    base = os.path.basename(style_path)
+    if base == "style-pack.json":
+        return MANIFEST_NAME
+    stem = base[:-len(".json")] if base.endswith(".json") else base
+    if stem.startswith("style-pack-"):
+        theme = stem[len("style-pack-"):]
+    else:
+        theme = stem
+    return "external_mesh.%s.manifest.json" % theme
+
 COMPONENT_SIZE = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
 COMPONENT_FORMAT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
 TYPE_DIM = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -415,12 +433,32 @@ def glb_indexed(data: bytes) -> Tuple[List[float], List[float], List[float],
 
 
 def glb_to_zbrd(data: bytes, part: zboard.Part) -> bytes:
-    positions, normals, uvs, indices = glb_indexed(data)
+    positions, normals, uvs, indices = _glb_to_zbrd_data(data)
     if not indices:
         raise ValueError("glb has no triangles")
     mesh = zboard.MeshBuilder(positions, normals, uvs, indices)
     return zboard.encode([zboard.Part(part.name, part.kind, part.lod_mask,
                                       part.material, part.tag, part.color, mesh)])
+
+
+def _glb_to_zbrd_data(data: bytes) -> Tuple[List[float], List[float],
+                                            List[float], List[int]]:
+    """把 glb 转成 ZBRD 需要的 (positions, normals, uvs, indices)。
+
+    优先走 glb_indexed（保留索引网格、复用顶点表）；但 Hunyuan3D-2.1
+    shape-only 产物只有 POSITION、没有 NORMAL（也无 UV / material 槽），
+    此时回退到 glb_triangles（三角形汤 + 面法线兜底），ZBRD v1 本就要求
+    三角形汤，二者语义等价。
+    """
+    try:
+        return glb_indexed(data)
+    except ValueError as exc:
+        if "NORMAL" not in str(exc):
+            raise
+        positions, normals, uvs, triangles = glb_triangles(data)
+        # glb_triangles 返回「三角形汤」：顶点已去索引，indices 即 0..n-1。
+        n = len(positions) // 3
+        return positions, normals, uvs, list(range(n))
 
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -595,10 +633,11 @@ def build_manifest(pack: Dict[str, Any], spec: Dict[str, Any],
 
 
 def write_manifest(pack: Dict[str, Any], spec: Dict[str, Any],
-                   root: str = ROOT, build_root: str = BUILD) -> Dict[str, Any]:
+                   root: str = ROOT, build_root: str = BUILD,
+                   manifest_name: str = MANIFEST_NAME) -> Dict[str, Any]:
     manifest = build_manifest(pack, spec, root)
     os.makedirs(build_root, exist_ok=True)
-    with open(os.path.join(build_root, MANIFEST_NAME), "w",
+    with open(os.path.join(build_root, manifest_name), "w",
               encoding="utf-8", newline="\n") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
@@ -673,7 +712,8 @@ def export_proxies(style_path: str = STYLE_PATH,
     with open(style_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(pack, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
-    return write_manifest(pack, spec, root)
+    return write_manifest(pack, spec, root,
+                          manifest_name=manifest_name_for_style(style_path))
 
 
 # --------------------------------------------------------------------------
@@ -821,12 +861,21 @@ def _install_asset(entry: Dict[str, Any], pack: Dict[str, Any],
 
     # 内嵌 baseColor 贴图同步抽成独立 PNG：接管 / 降采样改了 glb 就必须重抽，
     # 否则三端会拿到与 glb 不一致的贴图（verify() 会逐字节比对）。
-    texture = glb_embedded_texture(data)
-    texture_relative = "assets/external_meshes/%s.png" % asset_id
-    texture_path = os.path.join(root, texture_relative.replace("/", os.sep))
-    os.makedirs(os.path.dirname(texture_path), exist_ok=True)
-    with open(texture_path, "wb") as handle:
-        handle.write(texture)
+    # Hunyuan3D-2.1 shape-only 产物不带贴图（images 为空），此时 texture 字段
+    # 留 None，契约里 texture / texture_sha256 本就是可选字段。
+    images = doc.get("images") or []
+    if images:
+        texture = glb_embedded_texture(data)
+        texture_relative = "assets/external_meshes/%s.png" % asset_id
+        texture_path = os.path.join(root, texture_relative.replace("/", os.sep))
+        os.makedirs(os.path.dirname(texture_path), exist_ok=True)
+        with open(texture_path, "wb") as handle:
+            handle.write(texture)
+        texture_sha256 = sha256_bytes(texture)
+    else:
+        texture = None
+        texture_relative = None
+        texture_sha256 = None
 
     entry.update({
         "status": "asset_ready",
@@ -834,14 +883,15 @@ def _install_asset(entry: Dict[str, Any], pack: Dict[str, Any],
         "mesh_sha256": sha256_bytes(data),
         "cache_sha256": sha256_bytes(cache),
         "texture": texture_relative,
-        "texture_sha256": sha256_bytes(texture),
+        "texture_sha256": texture_sha256,
         "pivot_offset": pivot,
     })
     zboard.validate_external_mesh_contract(pack, spec, root)
     with open(style_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(pack, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
-    write_manifest(pack, spec, root)
+    write_manifest(pack, spec, root,
+                   manifest_name=manifest_name_for_style(style_path))
     return {
         "asset_id": asset_id,
         "origin": origin,
@@ -853,7 +903,7 @@ def _install_asset(entry: Dict[str, Any], pack: Dict[str, Any],
         "pivot_offset": pivot,
         "scale": scale,
         "cache_bytes": len(cache),
-        "texture_bytes": image_bytes(doc),
+        "texture_bytes": image_bytes(doc) if images else 0,
         "images": len(doc.get("images", [])),
     }
 
@@ -901,7 +951,8 @@ def refresh_caches(style_path: str = STYLE_PATH,
     with open(style_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(pack, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
-    write_manifest(pack, spec, root)
+    write_manifest(pack, spec, root,
+                   manifest_name=manifest_name_for_style(style_path))
     return report
 
 
@@ -937,7 +988,8 @@ def extract_textures(style_path: str = STYLE_PATH,
     with open(style_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(pack, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
-    write_manifest(pack, spec, root)
+    write_manifest(pack, spec, root,
+                   manifest_name=manifest_name_for_style(style_path))
     return report
 
 
@@ -1015,7 +1067,7 @@ def resize_asset(asset_id: str, max_size: int,
 # --------------------------------------------------------------------------
 
 def verify(pack: Dict[str, Any], spec: Dict[str, Any],
-           root: str = ROOT) -> Dict[str, Any]:
+           root: str = ROOT, manifest_name: str = MANIFEST_NAME) -> Dict[str, Any]:
     zboard.validate_style_pack(pack, spec)
     zboard.validate_external_mesh_contract(pack, spec, root)
     items = style_items(pack)
@@ -1073,14 +1125,14 @@ def verify(pack: Dict[str, Any], spec: Dict[str, Any],
         report["placements"] += len(entry["instances"])
         report["bytes"] += len(glb)
 
-    manifest_path = os.path.join(BUILD, MANIFEST_NAME)
+    manifest_path = os.path.join(BUILD, manifest_name)
     if os.path.isfile(manifest_path):
         with open(manifest_path, "r", encoding="utf-8") as handle:
             landed = json.load(handle)
         fresh = build_manifest(pack, spec, root)
         if landed != fresh:
-            raise ValueError("build/external_mesh.manifest.json is stale; "
-                             "re-run `python zboard.py --variants`")
+            raise ValueError("build/%s is stale; "
+                             "re-run `python zboard.py --variants`" % manifest_name)
     report["pivots"] = pivots
     return report
 
@@ -1183,12 +1235,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                   "%d bytes" % (report["assets"], report["placements"],
                                 report["triangles"], report["bytes"]))
             print("MANIFEST %s (%d placements)"
-                  % (MANIFEST_NAME, len(manifest["placements"])))
+                  % (manifest_name_for_style(args.style),
+                     len(manifest["placements"])))
             return 0
         pack = _load_pack(args.style)
         spec = _load_spec()
         if args.check:
-            report = verify(pack, spec)
+            report = verify(pack, spec,
+                            manifest_name=manifest_name_for_style(args.style))
             manifest = build_manifest(pack, spec)
             print("EXTERNAL OK: %d assets / %d placements / %d triangles / "
                   "%d bytes" % (report["assets"], manifest["summary"]["placements"],
@@ -1196,9 +1250,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             for asset_id, pivot in sorted(report["pivots"].items()):
                 print("  %-14s pivot=%s" % (asset_id, pivot))
             return 0
-        manifest = write_manifest(pack, spec)
+        manifest_name = manifest_name_for_style(args.style)
+        manifest = write_manifest(pack, spec, manifest_name=manifest_name)
         print("MANIFEST %s (%d assets / %d placements)"
-              % (MANIFEST_NAME, manifest["summary"]["assets"],
+              % (manifest_name, manifest["summary"]["assets"],
                  manifest["summary"]["placements"]))
         return 0
     except (OSError, ValueError, KeyError, zboard.SpecError,

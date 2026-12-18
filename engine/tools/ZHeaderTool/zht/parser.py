@@ -123,6 +123,11 @@ _TS_TYPES = {
     # "cannot be mapped to a TypeScript type" even though the Converter exists:
     # the two tables are independent.
     "std::filesystem::path": "string",
+    # Value types that cross the boundary as plain JS objects. A bare identifier
+    # not listed here is emitted verbatim, which is correct for class/struct
+    # names; but Vector4 must be explicit so ZFUNCTION signatures that use it
+    # (e.g. `GetBaseColor(): Vector4`) map correctly.
+    "Vector4": "Vector4",
 }
 
 # ZPROPERTY field types that may cross into scripts (phase 7). Deliberately a
@@ -166,10 +171,18 @@ _SCRIPT_PROPERTY_TYPES = {
     "Vector3": "Vector3",
     "Vector2": "Vector2",
     "Quaternion": "Quaternion",
-    # Color is a POD value type with a ZScript::Converter (see ScriptBinding.h),
-    # so a component may expose `ZPROPERTY() Color m_Tint;` and scripts read
-    # `tint.r`. Of every type in this table it is the one gameplay scripts reach
-    # for most often.
+    "Vector4": "Vector4",
+    # A path field crosses the boundary as a plain string, the same way a
+    # ZFUNCTION parameter does. The Converter exists (ScriptBinding.h), so
+    # a ZPROPERTY(std::filesystem::path) field is marshallable.
+    "std::filesystem::path": "string",
+    # AI value types. Like Vector3/Quaternion, they cross the boundary as
+    # plain JS objects whose keys match the Converter's serialized form.
+    "AIMoveIntent": "AIMoveIntent",
+    "AIActionRequest": "AIActionRequest",
+    # Color is a POD value type with a ZScript::Converter, so a component may
+    # expose `ZPROPERTY() Color m_Tint;` and scripts read `tint.r`. Unlike the
+    # AI structs above this one is a Unity type any gameplay script reaches for.
     "Color": "Color",
     # Matrix4x4 is deliberately absent: a 4x4 matrix makes a poor Inspector
     # field, and ZPROPERTY means "serialized", not "editable from script".

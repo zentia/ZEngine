@@ -41,6 +41,7 @@ ZRuntimeShared.dll          <- 仅引擎后端（全树构建）
 resource\ui_strings_zh-CN.zasset   <- 仅引擎后端，构建期由 DataTableCook 生成
 profiles\default.ini
 profiles\osgame.ini
+collect_gpu_incident_winevents.ps1   <- 事故机全量 WinEvent / WATCHDOG dump 取证（管理员 PS 5.1，用法见 README.md）
 LICENSE-Zydis.txt
 LICENSE-Zycore.txt
 ```

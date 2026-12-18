@@ -275,8 +275,9 @@ def _script_method_entry(cls: ClassInfo, method) -> str:
     target = "&%s::%s" % (cls.qualified_name, method.name)
     pointer = "static_cast<%s>(%s)" % (_function_pointer_type(cls, method), target)
     callback = "&ZScript::MethodCallback<%s>::Invoke" % pointer
-    return ('{.name = "%s", .tsSignature = "%s", .isStatic = %s, .callback = %s}'
-            % (method.ts_name, method.ts_signature.replace('"', '\\"'),
+    doc = ('"%s"' % method.doc_comment.replace('"', '\\"')) if method.doc_comment else "nullptr"
+    return ('{.name = "%s", .tsSignature = "%s", .docComment = %s, .isStatic = %s, .callback = %s}'
+            % (method.ts_name, method.ts_signature.replace('"', '\\"'), doc,
                "true" if method.is_static else "false", callback))
 
 
@@ -383,8 +384,10 @@ def _script_property_entries(cls: ClassInfo, script_enums: Optional[Dict[str, st
         if not readonly:
             setter = ("&ZScript::MethodCallback<static_cast<void (%s::*)(const %s&)>(&%s::%s)>::Invoke"
                       % (q, prop.cpp_type, q, script_accessor_setter_name(prop.member_name)))
-        out.append('{.name = "%s", .tsType = "%s", .readonly = %s, .getter = %s, .setter = %s}'
-                   % (script_property_name(prop.serialized_name), ts,
+        tooltip = prop.meta.get("Tooltip", "")
+        doc = ('"%s"' % tooltip.replace('"', '\\"')) if tooltip else "nullptr"
+        out.append('{.name = "%s", .tsType = "%s", .docComment = %s, .readonly = %s, .getter = %s, .setter = %s}'
+                   % (script_property_name(prop.serialized_name), ts, doc,
                       "true" if readonly else "false", getter, setter))
 
     by_name = {m.name: m for m in cls.methods}
@@ -399,7 +402,7 @@ def _script_property_entries(cls: ClassInfo, script_enums: Optional[Dict[str, st
         if sp.setter:
             setter = "&ZScript::PropertyCallback<static_cast<%s>(&%s::%s)>::Invoke" % (
                 _function_pointer_type(cls, by_name[sp.setter]), q, sp.setter)
-        out.append('{.name = "%s", .tsType = "%s", .readonly = %s, .getter = %s, .setter = %s, .isStatic = %s}'
+        out.append('{.name = "%s", .tsType = "%s", .docComment = nullptr, .readonly = %s, .getter = %s, .setter = %s, .isStatic = %s}'
                    % (sp.name, sp.ts_type, "true" if not sp.setter else "false", getter, setter,
                       "true" if sp.is_static else "false"))
     return out

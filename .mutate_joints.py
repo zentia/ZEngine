@@ -123,6 +123,28 @@ def regen_dts():
     return True
 
 
+# 基线（干净源码）下三份 d.ts 的字节。regen_dts() 会拿【变异后】的 exe 刷 d.ts，
+# 而后续不刷新的变异体就会读到脏 d.ts ⇒ 存活的变异体被恒红的脚本门禁伪装成
+# caught（见 doc/MUTATION_HARNESS_BASELINE.md §5）。不能用"重跑生成器"还原：
+# 那个 exe 是用变异后头文件编出来的，越刷越脏，只能逐字节写回。
+DTS_CLEAN = {}
+
+
+def snapshot_dts_clean():
+    DTS_CLEAN.clear()
+    for rel in DTS_PATHS:
+        with open(os.path.join(ROOT, rel), "rb") as f:
+            DTS_CLEAN[rel] = f.read()
+
+
+def restore_dts_clean():
+    for rel, data in DTS_CLEAN.items():
+        p = os.path.join(ROOT, rel)
+        with open(p, "wb") as f:
+            f.write(data)
+        os.utime(p, None)
+
+
 def mutate(path, old, new):
     with io.open(path, "r", encoding="utf-8") as f:
         text = f.read()
@@ -218,6 +240,9 @@ def build():
 
 
 def build_and_run():
+    # 每个变异体开始前把 d.ts 写回干净基线（上一轮 regen_dts() 用的是变异后的
+    # exe，不还原会让后续变异体恒红 ⇒ 存活的变异体被伪装成 caught）。
+    restore_dts_clean()
     p = build()
     if p.returncode != 0:
         print("  BUILD FAILED rc=%d" % p.returncode)
@@ -526,6 +551,11 @@ def main():
 
     signal.signal(signal.SIGTERM, _restore_and_die)
     signal.signal(signal.SIGINT, _restore_and_die)
+
+    # 循环前用干净源码对应的 exe 刷一次 d.ts 并记下字节。中途被 kill 也能自愈
+    # —— 下次启动会重新 regen + 快照。见 doc/MUTATION_HARNESS_BASELINE.md §5。
+    regen_dts()
+    snapshot_dts_clean()
 
     try:
         for entry in MUTATIONS:

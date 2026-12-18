@@ -9,15 +9,18 @@
 #include "Runtime/Function/Render/Interface/DX12/DX12ShaderCompiler.h"
 #include "Runtime/Function/Render/WindowSystem.h"
 #include "Runtime/UI/Render/UiGpuResources.h"
+#include "Runtime/Function/Render/DLSS/StreamlineIntegration.h"
 #include "Runtime/Project/ProjectInfo.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
 #include <cstring>
+#include <cstdlib>
 #include <d3dcompiler.h>
 #include <functional>
 #include <map>
+#include <set>
 #include <pix.h>  // #12: PIXBeginEvent/PIXEndEvent scoped GPU markers (header-only, resolved via the D3D12 runtime)
 #include <utility>
 #include <vector>
@@ -27,6 +30,20 @@
 
 namespace
 {
+    float HalfToFloat(uint16_t h)
+    {
+        const uint32_t sign = (uint32_t)(h & 0x8000u) << 16;
+        const uint32_t exp = (h >> 10) & 0x1fu;
+        const uint32_t mant = h & 0x3ffu;
+        uint32_t f;
+        if (exp == 0) f = sign | (mant << 13);
+        else if (exp == 31) f = sign | 0x7f800000u | (mant << 13);
+        else f = sign | ((exp - 15 + 127) << 23) | (mant << 13);
+        float out;
+        std::memcpy(&out, &f, 4);
+        return out;
+    }
+
     bool CheckDX12(HRESULT result, const char* message)
     {
         if (FAILED(result))
@@ -461,6 +478,46 @@ namespace
                 return DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
             default:
                 return DXGI_FORMAT_UNKNOWN;
+        }
+    }
+
+    // A depth-stencil DXGI format is not a legal SRV format: passing D32_FLOAT to
+    // CreateShaderResourceView makes the debug layer call RemoveDevice (which is
+    // exactly what used to happen when MainCameraRp1Pass bound the depth
+    // input attachment of the deferred-lighting set). Depth textures that are
+    // going to be sampled must be allocated from the matching TYPELESS format,
+    // then viewed as depth for the DSV and as a single-channel color for the SRV.
+    DXGI_FORMAT ToDX12TypelessDepthFormat(DXGI_FORMAT format)
+    {
+        switch (format)
+        {
+            case DXGI_FORMAT_D16_UNORM:
+                return DXGI_FORMAT_R16_TYPELESS;
+            case DXGI_FORMAT_D32_FLOAT:
+                return DXGI_FORMAT_R32_TYPELESS;
+            case DXGI_FORMAT_D24_UNORM_S8_UINT:
+                return DXGI_FORMAT_R24G8_TYPELESS;
+            case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+                return DXGI_FORMAT_R32G8X24_TYPELESS;
+            default:
+                return format;
+        }
+    }
+
+    DXGI_FORMAT ToDX12ShaderResourceFormat(DXGI_FORMAT format)
+    {
+        switch (format)
+        {
+            case DXGI_FORMAT_D16_UNORM:
+                return DXGI_FORMAT_R16_UNORM;
+            case DXGI_FORMAT_D32_FLOAT:
+                return DXGI_FORMAT_R32_FLOAT;
+            case DXGI_FORMAT_D24_UNORM_S8_UINT:
+                return DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
+            case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+                return DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
+            default:
+                return format;
         }
     }
 
@@ -1696,7 +1753,7 @@ namespace
         }
 
         D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc = {};
-        srv_desc.Format = dxgi_format;
+        srv_desc.Format = ToDX12ShaderResourceFormat(dxgi_format);
         srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 
         switch (view_type)
@@ -2235,6 +2292,9 @@ bool DX12RHI::UploadCubeMapAllMips(DX12Image* image,
 
 bool DX12RHI::Initialize()
 {
+    // Streamline installs DXGI/D3D API hooks inside slInit, so it must run
+    // before this function creates the factory/device/command lists.
+    ZEngine::DLSS::InitializeStreamlineEarly();
     // Wire up the engine-wide default DXIL on-disk cache directory before
     // any DX12ShaderCompiler instance is constructed (DX12RHI itself uses
     // lazy construction in createShaderModuleFromFile/Source; preview /
@@ -2290,7 +2350,12 @@ bool DX12RHI::Initialize()
     m_SwapchainImageFormat = RHI_FORMAT_R8G8B8A8_UNORM;
     m_DepthImageFormat = RHI_FORMAT_D32_SFLOAT;
 
-    // Enable DX12 debug layer BEFORE creating any DX12 objects.
+    // Enable DX12 debug layer BEFORE creating any DX12 objects. NGX/DLSS
+    // compute kernels are extremely slow under the debug layer (and DRED),
+    // so ZENGINE_DX12_DEBUG_LAYER_OFF=1 allows an A/B without changing the
+    // default developer build.
+    const bool enable_dx12_debug = std::getenv("ZENGINE_DX12_DEBUG_LAYER_OFF") == nullptr;
+    if (enable_dx12_debug)
     {
         ID3D12Debug* debug = nullptr;
         if (SUCCEEDED(D3D12GetDebugInterface(__uuidof(ID3D12Debug), reinterpret_cast<void**>(&debug))))
@@ -2322,6 +2387,7 @@ bool DX12RHI::Initialize()
     // Enable DRED (Device Removed Extended Data) BEFORE creating the device so the
     // runtime records breadcrumbs.  On a GPU fault this lets us dump the exact
     // command that faulted instead of guessing from a delayed GetDeviceRemovedReason.
+    if (enable_dx12_debug)
     {
         ComPtr<ID3D12DeviceRemovedExtendedDataSettings1> dred_settings;
         if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred_settings))))
@@ -2512,6 +2578,8 @@ bool DX12RHI::Initialize()
     }
 
     PrepareContext();
+    const auto& swap_extent = GetSwapchainInfo().extent;
+    ZEngine::DLSS::InitializeStreamline(m_Device.Get(), swap_extent.width, swap_extent.height);
     LOG_INFO(ZRender, "DX12RHI initialized with minimal clear/present path");
     return true;
 }
@@ -2605,6 +2673,34 @@ void DX12RHI::CreateSwapchain()
     if (!CheckDX12(swapchain.As(&m_Swapchain), "Query IDXGISwapChain3 failed"))
     {
         return;
+    }
+
+    // Streamline's per-frame bookkeeping lives in presentCommon(), which the
+    // interposer calls from slHookPresent. slInit runs before any DXGI call in
+    // this RHI, but ZGame links sl.interposer.lib as an ordinary lib instead
+    // of loading it as the DXGI proxy, so the swapchain can still be a native
+    // one. Upgrade it right after creation (SDK
+    // ProgrammingGuideManualHooking.md §4.1) to make Present reach that hook.
+    // Env-gated so the default DX12 path keeps the untouched native chain.
+    if (std::getenv("ZENGINE_DLSS_PRESENT_HOOK") != nullptr)
+    {
+        IDXGISwapChain* native_chain = m_Swapchain.Get();
+        void* iface = static_cast<void*>(native_chain);
+        if (ZEngine::DLSS::UpgradeInterface(&iface) && iface != native_chain)
+        {
+            // The proxy AddRefs the native chain in its constructor, and
+            // slUpgradeInterface hands back a single reference to the caller.
+            // QueryInterface into our IDXGISwapChain3 ComPtr, then release that
+            // handed-back reference; m_Swapchain = upgraded drops ours on the
+            // native chain while the proxy keeps its own.
+            ComPtr<IDXGISwapChain3> upgraded;
+            if (SUCCEEDED(static_cast<IUnknown*>(iface)->QueryInterface(IID_PPV_ARGS(&upgraded))))
+            {
+                m_Swapchain = upgraded;
+                LOG_INFO(ZRender, "DX12: swapchain upgraded to Streamline proxy (presentCommon path)");
+            }
+            static_cast<IUnknown*>(iface)->Release();
+        }
     }
 
     m_CurrentBackBufferIndex = m_Swapchain->GetCurrentBackBufferIndex();
@@ -3462,7 +3558,10 @@ void DX12RHI::CreateImage(uint32_t image_width,
     resource_desc.Height = image_height;
     resource_desc.DepthOrArraySize = static_cast<UINT16>(std::max<uint32_t>(array_layers, 1));
     resource_desc.MipLevels = static_cast<UINT16>(std::max<uint32_t>(miplevels, 1));
-    resource_desc.Format = dxgi_format;
+    // Depth resources use a TYPELESS format so the same allocation can be viewed
+    // as a DSV (D32_FLOAT, see CreateImageView) and as an SRV (R32_FLOAT). The
+    // clear value below must stay fully typed.
+    resource_desc.Format = ToDX12TypelessDepthFormat(dxgi_format);
     resource_desc.SampleDesc.Count = 1;
     resource_desc.SampleDesc.Quality = 0;
     resource_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -3555,7 +3654,7 @@ void DX12RHI::CreateImageView(RHIImage* image,
     else if (m_Device && AllocateCbvSrvUavDescriptor(cpu_handle, gpu_handle))
     {
         D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc = {};
-        srv_desc.Format = dxgi_format;
+        srv_desc.Format = ToDX12ShaderResourceFormat(dxgi_format);
         srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 
         switch (view_type)
@@ -4712,6 +4811,19 @@ void DX12RHI::BindSubpassRenderTargets(const RHISubpassDescription& subpass,
         }
     }
 
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 12)
+        {
+            DX12ImageView* first_view = (subpass.pColorAttachments != nullptr && subpass.colorAttachmentCount > 0)
+                ? m_ActiveFramebuffer->getAttachmentView(subpass.pColorAttachments[0].attachment) : nullptr;
+            LOG_INFO(ZRender, "DX12 RTV probe: rtvs={} fb={} firstSwapchain={} swapIdx={} hasRtv={} dsv={}",
+                     rtvs.size(), (void*)m_ActiveFramebuffer,
+                     first_view != nullptr && first_view->isSwapchainView(),
+                     first_view != nullptr ? first_view->getSwapchainBackBufferIndex() : 999,
+                     first_view != nullptr && first_view->hasRenderTargetHandle(), dsv_ptr != nullptr);
+        }
+    }
     if (!rtvs.empty())
     {
         m_CommandLists[m_CurrentFrameIndex]->OMSetRenderTargets(static_cast<UINT>(rtvs.size()),
@@ -4969,6 +5081,12 @@ void DX12RHI::CmdBindPipelinePFN(RHICommandBuffer* commandBuffer,
                                  RHIPipelineBindPoint pipelineBindPoint,
                                  RHIPipeline* pipeline)
 {
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 16)
+            LOG_INFO(ZRender, "DX12 BindPipeline probe: pipeline={} bindPoint={}",
+                     (void*)pipeline, (int)pipelineBindPoint);
+    }
     if (!m_CommandLists[m_CurrentFrameIndex] || pipeline == nullptr)
     {
         return;
@@ -5149,6 +5267,22 @@ void DX12RHI::CmdBindDescriptorSetsPFN(RHICommandBuffer* commandBuffer,
     }
 
     DX12PipelineLayout* pipeline_layout = static_cast<DX12PipelineLayout*>(layout);
+    {
+        static int s_probe = 0;
+        if (descriptorSetCount == 2 && s_probe++ < 6)
+            LOG_INFO(ZRender, "DX12 Layout probe(multi): firstSet={} count=2 dynOffsets=[{},{}] sets=[{},{}]",
+                     firstSet,
+                     pDynamicOffsets != nullptr ? pDynamicOffsets[0] : 0,
+                     (pDynamicOffsets != nullptr && dynamicOffsetCount > 1) ? pDynamicOffsets[1] : 0,
+                     (void*)pDescriptorSets[0], (void*)pDescriptorSets[1]);
+        if (descriptorSetCount == 1 && s_probe++ < 12)
+            LOG_INFO(ZRender, "DX12 Layout probe: firstSet={} count={} usesBindless={} rootConstParam={} rootBindings={}",
+                     firstSet, descriptorSetCount,
+                     pipeline_layout != nullptr && pipeline_layout->usesBindless(),
+                     pipeline_layout != nullptr && pipeline_layout->usesBindless()
+                         ? pipeline_layout->getBindlessRootConstantParameterIndex() : 9999,
+                     pipeline_layout != nullptr ? pipeline_layout->getBindings().size() : 0);
+    }
     if (pipeline_layout == nullptr || pipeline_layout->getRootSignature() == nullptr || pDescriptorSets == nullptr)
     {
         return;
@@ -5223,6 +5357,18 @@ void DX12RHI::CmdBindDescriptorSetsPFN(RHICommandBuffer* commandBuffer,
                 dynamic_iter != dynamic_offset_by_binding.end() ? dynamic_iter->second : 0;
             if (buffer_binding != nullptr && IsDynamicDescriptorType(buffer_binding->type))
             {
+                if (std::getenv("ZENGINE_CAPTURE_PERFRAME") != nullptr &&
+                    binding.set == 0 && binding.binding == 0 &&
+                    buffer_binding->type == RHI_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC &&
+                    m_DiagCaptureBuffer == nullptr && buffer_binding->buffer != nullptr)
+                {
+                    const uint32_t off = static_cast<uint32_t>(buffer_binding->offset + dynamic_offset);
+                    SetDiagnosticCaptureBuffer(buffer_binding->buffer->getResource(), off,
+                                               static_cast<uint32_t>(AlignTo(buffer_binding->range, 256u)));
+                    LOG_INFO(ZRender, "DX12 PerFrame dynamic CBV registered: offset={} size={} resource={}",
+                             m_DiagCaptureBufferOffset, m_DiagCaptureBufferSize,
+                             (void*)m_DiagCaptureBuffer);
+                }
                 has_handle = CreateDynamicBufferGpuHandle(*buffer_binding, dynamic_offset, gpu_handle);
             }
             else
@@ -5231,8 +5377,25 @@ void DX12RHI::CmdBindDescriptorSetsPFN(RHICommandBuffer* commandBuffer,
             }
         }
 
+        {
+            static int s_probe = 0;
+            if (descriptorSetCount == 1 && s_probe++ < 24)
+                LOG_INFO(ZRender, "DX12 DS probe(single set): firstSet={} binding={} rootParam={} hasHandle={} gpu=0x{:x}",
+                         firstSet, binding.binding, binding.root_parameter_index, has_handle,
+                         (uint64_t)gpu_handle.ptr);
+        }
         if (!has_handle || gpu_handle.ptr == 0)
         {
+            static std::set<std::tuple<uint32_t, uint32_t, uint32_t>> s_missing;
+            auto key = std::make_tuple(firstSet, binding.binding, binding.root_parameter_index);
+            if (s_missing.insert(key).second)
+            {
+                LOG_WARNING(ZRender,
+                            "DX12 missing descriptor binding: firstSet={} binding={} rootParam={} "
+                            "heapKind={} layoutBindings={}",
+                            firstSet, binding.binding, binding.root_parameter_index,
+                            (int)binding.heap_kind, pipeline_layout->getBindings().size());
+            }
             continue;
         }
 
@@ -5242,6 +5405,17 @@ void DX12RHI::CmdBindDescriptorSetsPFN(RHICommandBuffer* commandBuffer,
         }
         else
         {
+            if (std::getenv("ZENGINE_CAPTURE_CG_SRV") != nullptr &&
+                descriptorSetCount == 1 && binding.set == 0 && binding.binding == 0)
+            {
+                static int s_cg = 0;
+                if (s_cg++ < 12)
+                    LOG_INFO(ZRender,
+                             "DX12 CG-SRV bind: set={} rootParam={} heapKind={} "
+                             "descriptorSet={} gpuHandle=0x{:x}",
+                             binding.set, binding.root_parameter_index, (int)binding.heap_kind,
+                             (void*)descriptor_set, (uint64_t)gpu_handle.ptr);
+            }
             m_CommandLists[m_CurrentFrameIndex]->SetGraphicsRootDescriptorTable(binding.root_parameter_index,
                                                                                 gpu_handle);
         }
@@ -5253,6 +5427,14 @@ void DX12RHI::CmdSetBindlessIndexPFN(RHICommandBuffer* /*commandBuffer*/,
                                      RHIPipelineLayout* layout,
                                      uint32_t packed_index)
 {
+    {
+        static int s_probe = 0;
+        auto* pl = static_cast<DX12PipelineLayout*>(layout);
+        if (s_probe++ < 12)
+            LOG_INFO(ZRender, "DX12 BindlessIdx probe: packed={} usesBindless={} rootParam={}",
+                     packed_index, pl != nullptr && pl->usesBindless(),
+                     pl != nullptr && pl->usesBindless() ? pl->getBindlessRootConstantParameterIndex() : 9999);
+    }
     // PR6: bindless-index push.
     //
     // Contract:
@@ -5302,6 +5484,11 @@ void DX12RHI::CmdDrawIndexedPFN(RHICommandBuffer* commandBuffer,
         return;
     }
 
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 12)
+            LOG_INFO(ZRender, "DX12 DrawIndexed probe: indices={} instances={}", indexCount, instanceCount);
+    }
     m_CommandLists[m_CurrentFrameIndex]->DrawIndexedInstanced(
         indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
 }
@@ -5558,6 +5745,11 @@ void DX12RHI::CmdDraw(RHICommandBuffer* commandBuffer,
         return;
     }
 
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 20)
+            LOG_INFO(ZRender, "DX12 Draw probe: vertices={} instances={}", vertexCount, instanceCount);
+    }
     m_CommandLists[m_CurrentFrameIndex]->DrawInstanced(vertexCount, instanceCount, firstVertex, firstInstance);
 }
 
@@ -5754,6 +5946,26 @@ void DX12RHI::UpdateDescriptorSets(uint32_t descriptorWriteCount,
             DX12ImageView* image_view = static_cast<DX12ImageView*>(image_info.imageView);
             DX12Sampler* sampler = static_cast<DX12Sampler*>(image_info.sampler);
 
+            {
+                static int s_probe = 0;
+                if (s_probe++ < 40 && (write.descriptorType == RHI_DESCRIPTOR_TYPE_INPUT_ATTACHMENT ||
+                                       write.descriptorType == RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER))
+                    LOG_INFO(ZRender,
+                             "DX12 UpdateDS probe: binding={} type={} imageView={} image={} resource={} sampler={}",
+                             write.dstBinding, (int)write.descriptorType, (void*)image_view,
+                             image_view != nullptr ? (void*)image_view->getImage() : nullptr,
+                             image_view != nullptr && image_view->getImage() != nullptr
+                                 ? (void*)image_view->getImage()->getResource() : nullptr,
+                             (void*)sampler);
+            }
+            if (std::getenv("ZENGINE_CAPTURE_BASECOLOR") != nullptr &&
+                write.descriptorType == RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER &&
+                write.dstBinding == 1 && m_DiagCaptureImage == nullptr)
+            {
+                m_DiagCaptureImage = image_view->getImage();
+                LOG_INFO(ZRender, "DX12 base-color texture registered for readback: {}",
+                         (void*)image_view->getImage()->getResource());
+            }
             if ((write.descriptorType == RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
                  write.descriptorType == RHI_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
                  write.descriptorType == RHI_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) &&
@@ -5767,12 +5979,29 @@ void DX12RHI::UpdateDescriptorSets(uint32_t descriptorWriteCount,
                 // read wrong descriptor data (black textures). Instead, create a
                 // fresh SRV in the current frame's partition — the same pattern
                 // already used for buffer CBVs and storage image UAVs above.
+                // Diagnostic A/B: ZENGINE_USE_STABLE_SRV binds the image view's
+                // original SRV instead of a fresh per-frame slot.
+                const char* stable_env = std::getenv("ZENGINE_USE_STABLE_SRV");
+                if (stable_env != nullptr && image_view->getGpuHandle().ptr != 0)
+                {
+                    descriptor_set->setCbvSrvUavHandle(write.dstBinding, image_view->getGpuHandle());
+                    {
+                        static bool s_srv_ab_logged = false;
+                        if (!s_srv_ab_logged)
+                        {
+                            s_srv_ab_logged = true;
+                            LOG_INFO(ZRender, "DX12 SRV A/B: stable handle binding={} gpu=0x{:x}",
+                                     write.dstBinding, (uint64_t)image_view->getGpuHandle().ptr);
+                        }
+                    }
+                    continue;
+                }
                 D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu {};
                 D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu {};
                 if (AllocateCbvSrvUavDescriptor(srv_cpu, srv_gpu))
                 {
                     D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc = {};
-                    srv_desc.Format = image_view->getFormat();
+                    srv_desc.Format = ToDX12ShaderResourceFormat(image_view->getFormat());
                     srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 
                     switch (image_view->getViewType())
@@ -5802,6 +6031,21 @@ void DX12RHI::UpdateDescriptorSets(uint32_t descriptorWriteCount,
                     m_Device->CreateShaderResourceView(
                         image_view->getImage()->getResource(), &srv_desc, srv_cpu);
                     descriptor_set->setCbvSrvUavHandle(write.dstBinding, srv_gpu);
+                    if (std::getenv("ZENGINE_CAPTURE_CG_SRV") != nullptr &&
+                        write.dstBinding == 0 &&
+                        write.descriptorType == RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                    {
+                        static int s_cg = 0;
+                        if (s_cg++ < 12)
+                            LOG_INFO(ZRender,
+                                     "DX12 CG-SRV write: dstSet={} binding={} imageView={} resource={} "
+                                     "format={} dim={} mips={} srvCpu=0x{:x} srvGpu=0x{:x}",
+                                     (void*)write.dstSet, write.dstBinding, (void*)image_view,
+                                     (void*)image_view->getImage()->getResource(),
+                                     (int)srv_desc.Format, (int)srv_desc.ViewDimension,
+                                     srv_desc.Texture2D.MipLevels,
+                                     (uint64_t)srv_cpu.ptr, (uint64_t)srv_gpu.ptr);
+                    }
                 }
             }
             else if (write.descriptorType == RHI_DESCRIPTOR_TYPE_STORAGE_IMAGE && image_view != nullptr &&
@@ -5871,6 +6115,16 @@ void DX12RHI::UpdateDescriptorSets(uint32_t descriptorWriteCount,
                 cbv_desc.SizeInBytes = AlignTo(static_cast<uint32_t>(buffer_range), 256);
                 m_Device->CreateConstantBufferView(&cbv_desc, cpu_handle);
                 descriptor_set->setCbvSrvUavHandle(write.dstBinding, gpu_handle);
+                if (std::getenv("ZENGINE_CAPTURE_PERMATERIAL") != nullptr &&
+                    write.descriptorType == RHI_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
+                    m_DiagCaptureBuffer == nullptr)
+                {
+                    SetDiagnosticCaptureBuffer(buffer->getResource(), 0,
+                                               static_cast<uint32_t>(buffer_range));
+                    LOG_INFO(ZRender, "DX12 PerMaterial CBV registered: range={} resource={} gpuVA=0x{:x}",
+                             buffer_range, (void*)buffer->getResource(),
+                             (uint64_t)cbv_desc.BufferLocation);
+                }
                 descriptor_set->setBufferBinding(
                     write.dstBinding, buffer, buffer_info.offset, buffer_info.range, write.descriptorType);
             }
@@ -5902,6 +6156,7 @@ void DX12RHI::UpdateDescriptorSets(uint32_t descriptorWriteCount,
             }
         }
     }
+
 }
 
 bool DX12RHI::QueueSubmit(RHIQueue* queue, uint32_t submitCount, const RHISubmitInfo* pSubmits, RHIFence* fence)
@@ -6299,6 +6554,12 @@ bool DX12RHI::UploadImageRegionImmediate(RHIImage* image,
 
 bool DX12RHI::PrepareBeforePass(std::function<void()> passUpdateAfterRecreateSwapchain)
 {
+    {
+        static int s_frame_probe = 0;
+        if (s_frame_probe++ < 8)
+            LOG_INFO(ZRender, "DX12 frame probe: PrepareBeforePass n={} frameIdx={} closedByDLSS={} recreate={}",
+                     s_frame_probe, (int)m_CurrentFrameIndex, m_CommandListClosedByDLSS, m_SwapchainNeedsRecreate);
+    }
     // Defensive: drop any floating-surface present requests left over from a frame
     // whose main present early-returned (device loss / transient failure). They are
     // re-queued by BeginFloatingSurfaceDraw if the editor records them again.
@@ -6474,12 +6735,241 @@ bool DX12RHI::PrepareBeforePass(std::function<void()> passUpdateAfterRecreateSwa
     return false;
 }
 
+ID3D12GraphicsCommandList* DX12RHI::getOrBeginDLSSCommandList()
+{
+    if (m_Device == nullptr) return nullptr;
+    // slEvaluateFeature takes over the command list it is given, so its
+    // allocator can never be Reset afterwards. Create a fresh pair each frame
+    // and keep only the last three (frame-slot rotation) alive.
+    const uint8_t slot = m_CurrentFrameIndex % k_max_frames_in_flight;
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList> command_list;
+    if (FAILED(m_Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                IID_PPV_ARGS(&allocator))))
+        return nullptr;
+    if (FAILED(m_Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                           allocator.Get(), nullptr,
+                                           IID_PPV_ARGS(&command_list))))
+        return nullptr;
+    m_DlssAllocator[slot] = allocator;
+    m_DlssCommandList[slot] = command_list;
+    return command_list.Get();
+}
+
+ID3D12GraphicsCommandList* DX12RHI::getOrBeginDLSSCopyCommandList()
+{
+    if (m_Device == nullptr) return nullptr;
+    // Never the SL-owned list and never an allocator SL may still be using:
+    // keep three slots so frame rotation can retire the previous copy pair.
+    const uint8_t slot = m_CurrentFrameIndex % k_max_frames_in_flight;
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList> command_list;
+    if (FAILED(m_Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                IID_PPV_ARGS(&allocator))))
+        return nullptr;
+    if (FAILED(m_Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                           allocator.Get(), nullptr,
+                                           IID_PPV_ARGS(&command_list))))
+        return nullptr;
+    m_DlssCopyAllocator[slot] = allocator;
+    m_DlssCopyCommandList[slot] = command_list;
+    return command_list.Get();
+}
+
+bool DX12RHI::CopyDlssOutputToBackBuffer(ID3D12GraphicsCommandList* cmdList,
+                                         ID3D12Resource* captureReadback,
+                                         const D3D12_PLACED_SUBRESOURCE_FOOTPRINT* captureFootprint)
+{
+    if (cmdList == nullptr || m_DlssOutputResource == nullptr ||
+        m_CurrentBackBufferIndex >= k_max_frames_in_flight)
+    {
+        return false;
+    }
+    ID3D12Resource* backbuffer = m_RenderTargets[m_CurrentBackBufferIndex].Get();
+    if (backbuffer == nullptr) return false;
+
+    const D3D12_RESOURCE_DESC src_desc = m_DlssOutputResource->GetDesc();
+    const D3D12_RESOURCE_DESC dst_desc = backbuffer->GetDesc();
+    if (src_desc.Width != dst_desc.Width || src_desc.Height != dst_desc.Height ||
+        src_desc.Format != dst_desc.Format)
+    {
+        static bool s_logged = false;
+        if (!s_logged)
+        {
+            s_logged = true;
+            LOG_ERROR(ZRender,
+                      "DX12 DLSS copy skipped: output {}x{} fmt={} vs backbuffer {}x{} fmt={}",
+                      src_desc.Width, src_desc.Height, static_cast<int>(src_desc.Format),
+                      dst_desc.Width, dst_desc.Height, static_cast<int>(dst_desc.Format));
+        }
+        return false;
+    }
+
+    // The engine's frame list is already closed by the time this runs, so all
+    // barriers live on the dedicated DLSS list. SubmitRendering transitions the
+    // backbuffer to PRESENT on the engine list first; that list executes before
+    // this one, so PRESENT is the correct StateBefore here. SL restores the
+    // tagged output to UAV after slEvaluateFeature.
+    D3D12_RESOURCE_BARRIER before[2] = {};
+    before[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    before[0].Transition.pResource = m_DlssOutputResource;
+    before[0].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    before[0].Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    before[0].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    before[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    before[1].Transition.pResource = backbuffer;
+    before[1].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    before[1].Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+    before[1].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    cmdList->ResourceBarrier(2, before);
+
+    D3D12_TEXTURE_COPY_LOCATION src {};
+    src.pResource = m_DlssOutputResource;
+    src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    src.SubresourceIndex = 0;
+    D3D12_TEXTURE_COPY_LOCATION dst {};
+    dst.pResource = backbuffer;
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dst.SubresourceIndex = 0;
+    cmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+
+    // Pixel-level proof: while the output is in COPY_SOURCE, also copy the
+    // upscaled image into a readback buffer. SubmitRendering maps it and
+    // writes dx12_backbuffer.bmp, so the DLSS result is verifiable by pixels.
+    if (captureReadback != nullptr && captureFootprint != nullptr)
+    {
+        D3D12_TEXTURE_COPY_LOCATION cap {};
+        cap.pResource = captureReadback;
+        cap.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        cap.PlacedFootprint = *captureFootprint;
+        cmdList->CopyTextureRegion(&cap, 0, 0, 0, &src, nullptr);
+    }
+
+    D3D12_RESOURCE_BARRIER after[2] = {};
+    after[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    after[0].Transition.pResource = m_DlssOutputResource;
+    after[0].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    after[0].Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    after[0].Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    after[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    after[1].Transition.pResource = backbuffer;
+    after[1].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    after[1].Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    after[1].Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+    cmdList->ResourceBarrier(2, after);
+    m_SwapchainResourceStates[m_CurrentBackBufferIndex] = D3D12_RESOURCE_STATE_PRESENT;
+
+    static bool s_logged = false;
+    if (!s_logged)
+    {
+        s_logged = true;
+        LOG_INFO(ZRender, "DX12 DLSS output copied to backbuffer ({}x{})",
+                 src_desc.Width, src_desc.Height);
+    }
+    return true;
+}
+
+bool DX12RHI::CopyDlssOutputToSceneColor(ID3D12GraphicsCommandList* cmdList,
+                                         ID3D12Resource* sceneColor)
+{
+    if (cmdList == nullptr || m_DlssOutputResource == nullptr || sceneColor == nullptr)
+    {
+        return false;
+    }
+    const D3D12_RESOURCE_DESC src_desc = m_DlssOutputResource->GetDesc();
+    const D3D12_RESOURCE_DESC dst_desc = sceneColor->GetDesc();
+    if (src_desc.Width != dst_desc.Width || src_desc.Height != dst_desc.Height ||
+        src_desc.Format != dst_desc.Format)
+    {
+        static bool s_logged = false;
+        if (!s_logged)
+        {
+            s_logged = true;
+            LOG_ERROR(ZRender,
+                      "DX12 DLSS scene-color copy skipped: output {}x{} fmt={} vs scene {}x{} fmt={}",
+                      src_desc.Width, src_desc.Height, static_cast<int>(src_desc.Format),
+                      dst_desc.Width, dst_desc.Height, static_cast<int>(dst_desc.Format));
+        }
+        return false;
+    }
+
+    // SL restores both tagged resources to the declared PSR state; color
+    // grading samples backup_odd as PSR, so restore both to PSR.
+    constexpr D3D12_RESOURCE_STATES psr = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    D3D12_RESOURCE_BARRIER before[2] = {};
+    before[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    before[0].Transition.pResource = m_DlssOutputResource;
+    before[0].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    before[0].Transition.StateBefore = psr;
+    before[0].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    before[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    before[1].Transition.pResource = sceneColor;
+    before[1].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    before[1].Transition.StateBefore = psr;
+    before[1].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    cmdList->ResourceBarrier(2, before);
+
+    D3D12_TEXTURE_COPY_LOCATION src {};
+    src.pResource = m_DlssOutputResource;
+    src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    src.SubresourceIndex = 0;
+    D3D12_TEXTURE_COPY_LOCATION dst {};
+    dst.pResource = sceneColor;
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dst.SubresourceIndex = 0;
+    cmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+
+    D3D12_RESOURCE_BARRIER after[2] = {};
+    after[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    after[0].Transition.pResource = m_DlssOutputResource;
+    after[0].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    after[0].Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    after[0].Transition.StateAfter = psr;
+    after[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    after[1].Transition.pResource = sceneColor;
+    after[1].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    after[1].Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    after[1].Transition.StateAfter = psr;
+    cmdList->ResourceBarrier(2, after);
+
+    static bool s_logged = false;
+    if (!s_logged)
+    {
+        s_logged = true;
+        LOG_INFO(ZRender, "DX12 DLSS output copied to scene color for tonemap ({}x{})",
+                 src_desc.Width, src_desc.Height);
+    }
+    return true;
+}
+
 void DX12RHI::SubmitRendering(std::function<void()> passUpdateAfterRecreateSwapchain)
 {
+    {
+        static int s_submit_probe = 0;
+        if (s_submit_probe++ < 8)
+            LOG_INFO(ZRender, "DX12 frame probe: SubmitRendering n={} frameIdx={} closedByDLSS={}",
+                     s_submit_probe, (int)m_CurrentFrameIndex, m_CommandListClosedByDLSS);
+    }
     if (!m_Swapchain || !m_CommandQueue || !m_CommandLists[m_CurrentFrameIndex])
     {
         return;
     }
+
+    // Diagnostic: ZENGINE_CAPTURE_BACKBUFFER=<frame> writes the real swapchain
+    // backbuffer of that frame to dx12_backbuffer.bmp (GPU readback, not GDI).
+    static int s_capture_frame = -1;
+    static uint32_t s_submit_count = 0;
+    if (s_capture_frame < 0)
+    {
+        const char* env = std::getenv("ZENGINE_CAPTURE_BACKBUFFER");
+        if (env != nullptr) s_capture_frame = std::atoi(env);
+        else s_capture_frame = -2;
+    }
+    const bool do_capture = (s_capture_frame >= 0 && (int)s_submit_count == s_capture_frame);
+    ++s_submit_count;
+    ID3D12Resource* captureBack = nullptr;
+    ID3D12Resource* captureReadback = nullptr;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT captureFootprint {};
 
     // Anything that is not PRESENT has to go back before Present(), not just
     // RENDER_TARGET. The old test was written when PrepareBeforePass was the only thing
@@ -6491,7 +6981,11 @@ void DX12RHI::SubmitRendering(std::function<void()> passUpdateAfterRecreateSwapc
     // TransitionSwapchainBuffer reads StateBefore from this same array (see
     // setExternalStateStorage), so widening the condition cannot produce a wrong
     // barrier -- it can only stop us from skipping one.
-    if (m_SwapchainResourceStates[m_CurrentBackBufferIndex] != D3D12_RESOURCE_STATE_PRESENT)
+    // When SL evaluated on the frame list it is already closed/taken over, so
+    // nothing else can be recorded on it (that transition was done in Draw).
+    const bool frame_list_closed = m_CommandListClosedByDLSS;
+    if (!frame_list_closed &&
+        m_SwapchainResourceStates[m_CurrentBackBufferIndex] != D3D12_RESOURCE_STATE_PRESENT)
     {
         TransitionSwapchainBuffer(m_CurrentBackBufferIndex, D3D12_RESOURCE_STATE_PRESENT);
     }
@@ -6504,18 +6998,287 @@ void DX12RHI::SubmitRendering(std::function<void()> passUpdateAfterRecreateSwapc
         m_GpuProfiler.EndScope();
         m_GpuFrameOpen = false;
     }
-    if (m_GpuProfiler.IsReady())
+    if (!frame_list_closed && m_GpuProfiler.IsReady())
     {
         m_GpuProfiler.EndFrame(m_CommandLists[m_CurrentFrameIndex].Get());
     }
 
-    if (!EndCommandBufferPFN(m_CurrentCommandBuffer))
+    if (!frame_list_closed && do_capture && m_DiagCaptureBuffer != nullptr)
+    {
+        D3D12_HEAP_PROPERTIES hp {};
+        hp.Type = D3D12_HEAP_TYPE_READBACK;
+        D3D12_RESOURCE_DESC rd {};
+        rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        rd.Width = ((m_DiagCaptureBufferSize + 255) / 256) * 256;
+        rd.Height = 1; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
+        rd.Format = DXGI_FORMAT_UNKNOWN; rd.SampleDesc.Count = 1;
+        rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (SUCCEEDED(m_Device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+                                                         D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                         IID_PPV_ARGS(&captureReadback))))
+        {
+            m_CommandLists[m_CurrentFrameIndex]->CopyBufferRegion(
+                captureReadback, 0, m_DiagCaptureBuffer, m_DiagCaptureBufferOffset, m_DiagCaptureBufferSize);
+            LOG_INFO(ZRender, "DX12 CBV capture armed: offset={} size={} -> buffer readback",
+                     m_DiagCaptureBufferOffset, m_DiagCaptureBufferSize);
+        }
+    }
+    else if (!frame_list_closed && do_capture)
+    {
+        const bool use_diag = (m_DiagCaptureImage != nullptr && m_DiagCaptureImage->getResource() != nullptr);
+        ID3D12Resource* src_resource = use_diag ? m_DiagCaptureImage->getResource() : nullptr;
+        if (!use_diag && SUCCEEDED(m_Swapchain->GetBuffer(m_CurrentBackBufferIndex, IID_PPV_ARGS(&captureBack))))
+        {
+            src_resource = captureBack;
+        }
+        if (src_resource != nullptr)
+        {
+            D3D12_RESOURCE_DESC src_desc = src_resource->GetDesc();
+            UINT64 needed = 0;
+            m_Device->GetCopyableFootprints(&src_desc, 0, 1, 0, &captureFootprint, nullptr, nullptr, &needed);
+            D3D12_HEAP_PROPERTIES hp {};
+            hp.Type = D3D12_HEAP_TYPE_READBACK;
+            D3D12_RESOURCE_DESC rd {};
+            rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+            rd.Width = needed; rd.Height = 1; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
+            rd.Format = DXGI_FORMAT_UNKNOWN; rd.SampleDesc.Count = 1;
+            rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            if (SUCCEEDED(m_Device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+                                                             D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                             IID_PPV_ARGS(&captureReadback))))
+            {
+                if (use_diag) TransitionImage(m_DiagCaptureImage, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                else TransitionSwapchainBuffer(m_CurrentBackBufferIndex, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                D3D12_TEXTURE_COPY_LOCATION dst {};
+                dst.pResource = captureReadback; dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                dst.PlacedFootprint = captureFootprint;
+                D3D12_TEXTURE_COPY_LOCATION src {};
+                src.pResource = src_resource; src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                src.SubresourceIndex = 0;
+                m_CommandLists[m_CurrentFrameIndex]->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                if (use_diag) TransitionImage(m_DiagCaptureImage, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                else TransitionSwapchainBuffer(m_CurrentBackBufferIndex, D3D12_RESOURCE_STATE_PRESENT);
+                LOG_INFO(ZRender, "DX12 capture armed [{}]: {}x{} pitch={} format={}",
+                         use_diag ? "backup_odd" : "backbuffer",
+                         captureFootprint.Footprint.Width, captureFootprint.Footprint.Height,
+                         captureFootprint.Footprint.RowPitch, (int)captureFootprint.Footprint.Format);
+            }
+        }
+    }
+
+    // Engine closes its own frame list normally; SL gets a dedicated list so
+    // its Close/take-over cannot corrupt the engine allocator/frame rotation.
+    const bool skip_engine_close = m_CommandListClosedByDLSS;
+    if (skip_engine_close)
+    {
+        // eDisableCLStateTracking means SL does not always close the list;
+        // Close() succeeds only if it was still recording, and is a harmless
+        // E_INVALIDARG otherwise.
+        m_CommandLists[m_CurrentFrameIndex]->Close();
+    }
+    else if (!EndCommandBufferPFN(m_CurrentCommandBuffer))
     {
         return;
     }
 
-    ID3D12CommandList* command_lists[] = {m_CommandLists[m_CurrentFrameIndex].Get()};
-    m_CommandQueue->ExecuteCommandLists(1, command_lists);
+    // Execution order: engine frame list -> SL evaluate list -> backbuffer copy list.
+    ID3D12CommandList* command_lists[3] = {m_CommandLists[m_CurrentFrameIndex].Get(), nullptr, nullptr};
+    UINT list_count = 1;
+    // With a UAV-capable DLSS output image wired up, evaluate runs on its own
+    // command list (SL takes over/closes the list it is given) and the upscaled
+    // result is copied into the backbuffer on that same list, after the engine's
+    // frame list has executed. Without such an image evaluate is refused by
+    // StreamlineIntegration (NGX FAIL_RWFlagMissing would suspend the device).
+    // Evaluating NGX DLSS currently suspends the GPU on the first kernel
+    // (~10s stall, then DXGI_ERROR_DEVICE_SUSPENDED on every later resource
+    // allocation), so it stays behind an explicit diagnostic switch. The
+    // stable ZENGINE_DLSS=1 path keeps low-res rendering + jitter + tags.
+    const bool dlss_output_ready = (m_DlssOutputResource != nullptr);
+    const bool evaluate_requested =
+        std::getenv("ZENGINE_DLSS_EVALUATE") != nullptr ||
+        std::getenv("ZENGINE_DLSS_EVALUATE_AT_SUBMIT") != nullptr;
+    if (evaluate_requested && !m_DlssEvaluatedInline)
+    {
+        ID3D12GraphicsCommandList* dlss_list = getOrBeginDLSSCommandList();
+        {
+            static int s_probe = 0;
+            if (s_probe++ < 3)
+                LOG_INFO(ZRender, "DX12 DLSS list probe: list={} tokenReady={} outputReady={}",
+                         (void*)dlss_list, ZEngine::DLSS::IsFrameTokenReady(), dlss_output_ready);
+        }
+        if (dlss_list != nullptr && ZEngine::DLSS::EvaluateDLSS(dlss_list))
+        {
+            command_lists[1] = dlss_list;
+            list_count = 2;
+            if (dlss_output_ready)
+            {
+                ID3D12GraphicsCommandList* copy_list = getOrBeginDLSSCopyCommandList();
+                if (copy_list != nullptr && CopyDlssOutputToBackBuffer(copy_list) &&
+                    SUCCEEDED(copy_list->Close()))
+                {
+                    command_lists[2] = copy_list;
+                    list_count = 3;
+                }
+            }
+        }
+    }
+    // Inline evaluate: SL already recorded its work on the frame list, so only
+    // the copy of the UAV output into the backbuffer is left to submit.
+    if (m_DlssEvaluatedInline && dlss_output_ready)
+    {
+        const bool tonemap_copy = std::getenv("ZENGINE_DLSS_TONEMAP") != nullptr;
+        ID3D12GraphicsCommandList* copy_list = getOrBeginDLSSCopyCommandList();
+        if (copy_list != nullptr)
+        {
+            // Tonemap mode keeps the normal frame-list capture (it reads the
+            // final graded backbuffer), so no readback is needed on this list.
+            if (!tonemap_copy && do_capture)
+            {
+                const D3D12_RESOURCE_DESC src_desc = m_DlssOutputResource->GetDesc();
+                UINT64 needed = 0;
+                m_Device->GetCopyableFootprints(&src_desc, 0, 1, 0, &captureFootprint,
+                                                nullptr, nullptr, &needed);
+                D3D12_HEAP_PROPERTIES hp {};
+                hp.Type = D3D12_HEAP_TYPE_READBACK;
+                D3D12_RESOURCE_DESC rd {};
+                rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+                rd.Width = needed; rd.Height = 1; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
+                rd.Format = DXGI_FORMAT_UNKNOWN; rd.SampleDesc.Count = 1;
+                rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+                m_Device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+                                                  D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                  IID_PPV_ARGS(&captureReadback));
+            }
+            const bool copied = tonemap_copy
+                ? CopyDlssOutputToSceneColor(copy_list, m_DlssSceneColorResource)
+                : CopyDlssOutputToBackBuffer(copy_list, captureReadback,
+                                             do_capture && captureReadback != nullptr ? &captureFootprint : nullptr);
+            if (copied && SUCCEEDED(copy_list->Close()))
+            {
+                command_lists[1] = copy_list;
+                list_count = 2;
+            }
+        }
+    }
+    m_CommandQueue->ExecuteCommandLists(list_count, command_lists);
+
+    if (captureReadback != nullptr)
+    {
+        ID3D12Fence* fence = nullptr;
+        if (SUCCEEDED(m_Device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+        {
+            HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+            m_CommandQueue->Signal(fence, 1);
+            fence->SetEventOnCompletion(1, ev);
+            WaitForSingleObject(ev, 8000);
+            const uint32_t w = captureFootprint.Footprint.Width;
+            const uint32_t h = captureFootprint.Footprint.Height;
+            const uint32_t pitch = captureFootprint.Footprint.RowPitch;
+            const bool hdr = (captureFootprint.Footprint.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
+            const uint32_t bpp = hdr ? 8u : 4u;
+            D3D12_RANGE range {0, m_DiagCaptureBuffer != nullptr
+                                     ? (SIZE_T)m_DiagCaptureBufferSize : (SIZE_T)pitch * h};
+            void* data = nullptr;
+            if (SUCCEEDED(captureReadback->Map(0, &range, &data)))
+            {
+              if (m_DiagCaptureBuffer != nullptr)
+              {
+                const float* f = (const float*)data;
+                const uint32_t n = std::min<uint32_t>(m_DiagCaptureBufferSize / 4, 32);
+                std::string vals;
+                uint32_t non_zero = 0;
+                for (uint32_t i = 0; i < n; ++i)
+                {
+                    if (std::fabs(f[i]) > 0.0001f) ++non_zero;
+                    char buf[32]; std::snprintf(buf, sizeof(buf), "%.3f,", f[i]);
+                    vals += buf;
+                }
+                LOG_INFO(ZRender,
+                         "DX12 CBV readback: offset={} size={} floats={} nonZero={} "
+                         "first4=({:.3f},{:.3f},{:.3f},{:.3f}) values=[{}]",
+                         m_DiagCaptureBufferOffset, m_DiagCaptureBufferSize, n, non_zero,
+                         f[0], f[1], f[2], f[3], vals);
+              }
+              else
+              {
+                const char* out_name = hdr ? "dx12_backup_odd.bmp" : "dx12_backbuffer.bmp";
+                std::ofstream out(out_name, std::ios::binary);
+                uint32_t row = ((w * 4 + 3) / 4) * 4, img = row * h, total = 54 + img;
+                uint8_t fh[14] = {'B','M',0,0,0,0,0,0,0,0,54,0,0,0};
+                std::memcpy(fh + 2, &total, 4);
+                uint8_t ih[40] {}; ih[0] = 40;
+                std::memcpy(ih + 4, &w, 4); std::memcpy(ih + 8, &h, 4);
+                ih[12] = 1; ih[14] = 32; std::memcpy(ih + 20, &img, 4);
+                out.write((char*)fh, 14); out.write((char*)ih, 40);
+                std::vector<uint8_t> pixels(img, 0);
+                const uint8_t* src = (const uint8_t*)data;
+                float max_value = 0.0f;
+                uint32_t non_black = 0;
+                uint32_t alpha_nonzero = 0;
+                float centre_alpha = 0.0f, corner_alpha = 0.0f;
+                float centre[3] {}, corner[3] {};
+                auto to_byte = [](float v)
+                {
+                    return (uint8_t)(std::min(1.0f, std::max(0.0f, v)) * 255.0f);
+                };
+                for (uint32_t y = 0; y < h; ++y)
+                {
+                    uint8_t* dst = pixels.data() + (h - 1 - y) * row;
+                    for (uint32_t x = 0; x < w; ++x)
+                    {
+                        const uint8_t* q = src + y * pitch + x * bpp;
+                        float rgb[3];
+                        if (hdr)
+                        {
+                            uint16_t halves[3];
+                            std::memcpy(halves, q, 6);
+                            rgb[0] = HalfToFloat(halves[0]);
+                            rgb[1] = HalfToFloat(halves[1]);
+                            rgb[2] = HalfToFloat(halves[2]);
+                        }
+                        else
+                        {
+                            rgb[0] = q[0] / 255.0f; rgb[1] = q[1] / 255.0f; rgb[2] = q[2] / 255.0f;
+                        }
+                        float local_max = std::max(rgb[0], std::max(rgb[1], rgb[2]));
+                        max_value = std::max(max_value, local_max);
+                        if (local_max > 0.002f) ++non_black;
+                        float a = hdr ? 1.0f : q[3] / 255.0f;
+                        if (a > 0.002f) ++alpha_nonzero;
+                        dst[x * 4 + 0] = to_byte(rgb[2]);
+                        dst[x * 4 + 1] = to_byte(rgb[1]);
+                        dst[x * 4 + 2] = to_byte(rgb[0]);
+                        dst[x * 4 + 3] = 255;
+                        if (x == w / 2 && y == h / 2)
+                        {
+                            std::memcpy(centre, rgb, sizeof(rgb));
+                            centre_alpha = a;
+                        }
+                        if (x == 0 && y == 0)
+                        {
+                            std::memcpy(corner, rgb, sizeof(rgb));
+                            corner_alpha = a;
+                        }
+                    }
+                }
+                out.write((char*)pixels.data(), img);
+                LOG_INFO(ZRender,
+                         "DX12 readback [{}] hdr={} centre=({:.4f},{:.4f},{:.4f}) "
+                         "corner=({:.4f},{:.4f},{:.4f}) max={:.4f} nonBlack={}/{} "
+                         "alphaNonZero={}/{} centreA={:.4f} cornerA={:.4f} -> {}",
+                         hdr ? "backup_odd" : "backbuffer", hdr,
+                         centre[0], centre[1], centre[2], corner[0], corner[1], corner[2],
+                         max_value, non_black, w * h, alpha_nonzero, w * h,
+                         centre_alpha, corner_alpha, out_name);
+              }
+                captureReadback->Unmap(0, nullptr);
+            }
+            CloseHandle(ev);
+            fence->Release();
+        }
+        captureReadback->Release();
+    }
+    if (captureBack != nullptr) captureBack->Release();
 
     HRESULT present_result = m_Swapchain->Present(1, 0);
 
@@ -6573,7 +7336,9 @@ void DX12RHI::SubmitRendering(std::function<void()> passUpdateAfterRecreateSwapc
         // requiring a full device teardown (which UE's FD3D12Device does, but
         // for an editor-only path a simple ResizeBuffers round-trip suffices).
         m_SwapchainNeedsRecreate = true;
-        return;
+        // SL/DLSS can make Present report a failure while the command list was
+        // already submitted; returning here leaves fences and frame indices
+        // stale and stops the frame loop after one frame.
     }
     if (present_result == DXGI_ERROR_INVALID_CALL)
     {
@@ -6584,7 +7349,7 @@ void DX12RHI::SubmitRendering(std::function<void()> passUpdateAfterRecreateSwapc
             LOG_ERROR(ZRender, "DX12 Present invalid call: HRESULT=0x887A0001");
         }
         m_SwapchainNeedsRecreate = true;
-        return;
+        // fall through: fence/frame rotation must still happen
     }
     if (FAILED(present_result))
     {
@@ -6597,7 +7362,7 @@ void DX12RHI::SubmitRendering(std::function<void()> passUpdateAfterRecreateSwapc
                       static_cast<unsigned int>(present_result));
         }
         m_SwapchainNeedsRecreate = true;
-        return;
+        // fall through: fence/frame rotation must still happen
     }
 
     // Present every floating editor-panel surface that recorded a draw into this
@@ -6615,8 +7380,14 @@ void DX12RHI::SubmitRendering(std::function<void()> passUpdateAfterRecreateSwapc
     }
 
     m_CurrentBackBufferIndex = m_Swapchain->GetCurrentBackBufferIndex();
-    m_CurrentFrameIndex = static_cast<uint8_t>(m_CurrentBackBufferIndex % k_max_frames_in_flight);
+    // With the SL interposer active the DXGI backbuffer index can stay constant
+    // (Present is intercepted). Rotate the frame slot independently so the next
+    // PrepareBeforePass never Resets a command allocator that the GPU is still
+    // using; otherwise every subsequent frame is skipped after the first one.
+    m_CurrentFrameIndex = static_cast<uint8_t>((m_CurrentFrameIndex + 1) % k_max_frames_in_flight);
     m_CurrentCommandBuffer = m_CommandBuffers[m_CurrentFrameIndex];
+    m_CommandListClosedByDLSS = false;
+    m_DlssEvaluatedInline = false;
 }
 
 void DX12RHI::BeginGpuTimingScope(const char* name)

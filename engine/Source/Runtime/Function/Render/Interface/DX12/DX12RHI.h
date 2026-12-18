@@ -67,6 +67,16 @@ public:
     // Get the graphics API
     GraphicsAPI getGraphicsAPI() const override { return GraphicsAPI::DirectX12; }
 
+    // Diagnostic: read back this offscreen image instead of the swapchain when
+    // ZENGINE_CAPTURE_BACKBUFFER is set (see SubmitRendering).
+    void SetDiagnosticCaptureImage(DX12Image* image) { m_DiagCaptureImage = image; }
+    void SetDiagnosticCaptureBuffer(ID3D12Resource* resource, uint32_t offset, uint32_t size)
+    {
+        m_DiagCaptureBuffer = resource;
+        m_DiagCaptureBufferOffset = offset;
+        m_DiagCaptureBufferSize = size;
+    }
+
     // Initialize
     virtual void PrepareContext() override final;
 
@@ -423,7 +433,44 @@ public:
 
     ID3D12Device* getDevice() const { return m_Device.Get(); }
     ID3D12CommandQueue* getCommandQueue() const { return m_CommandQueue.Get(); }
+    bool m_CommandListClosedByDLSS {false};
+    ComPtr<ID3D12CommandAllocator> m_DlssAllocator[3];
+    ComPtr<ID3D12GraphicsCommandList> m_DlssCommandList[3];
+    // SL takes over the list given to slEvaluateFeature, so the backbuffer copy
+    // needs its own freshly created list (submitted after the DLSS list).
+    ComPtr<ID3D12CommandAllocator> m_DlssCopyAllocator[3];
+    ComPtr<ID3D12GraphicsCommandList> m_DlssCopyCommandList[3];
     ID3D12GraphicsCommandList* getCurrentCommandList() const { return m_CommandLists[m_CurrentFrameIndex].Get(); }
+    ID3D12Resource* getCurrentBackBufferResource() const { return m_RenderTargets[m_CurrentBackBufferIndex].Get(); }
+    // slEvaluateFeature closes/takes over the command list; the engine must not
+    // call Close() again (E_INVALIDARG) or the frame loop stalls after one frame.
+    void setCommandListClosedByDLSS(bool closed) { m_CommandListClosedByDLSS = closed; }
+    /// Dedicated command list for slEvaluateFeature: SL closes/takes over the
+    /// command list it is given, so it must not be the engine's frame list.
+    ID3D12GraphicsCommandList* getOrBeginDLSSCommandList();
+    ID3D12GraphicsCommandList* getOrBeginDLSSCopyCommandList();
+    /// UAV-capable DLSS SR output image, owned by MainCameraFramebufferResources
+    /// (non-owning pointer). Set once per frame from DX12MainCameraPass::Draw.
+    void setDlssOutputResource(ID3D12Resource* resource) { m_DlssOutputResource = resource; }
+    ID3D12Resource* getDlssOutputResource() const { return m_DlssOutputResource; }
+    // Set when slEvaluateFeature ran on the engine's frame command list (the
+    // SDK-recommended in-frame placement); SubmitRendering then only needs the
+    // backbuffer copy list.
+    void setDlssEvaluatedInline(bool value) { m_DlssEvaluatedInline = value; }
+    bool getDlssEvaluatedInline() const { return m_DlssEvaluatedInline; }
+    bool m_DlssEvaluatedInline {false};
+    // HDR scene color (backup_odd) that color grading samples; the tonemap
+    // path copies the DLSS output back into it on the dedicated copy list.
+    void setDlssSceneColorResource(ID3D12Resource* resource) { m_DlssSceneColorResource = resource; }
+    ID3D12Resource* m_DlssSceneColorResource {nullptr};
+    /// Copy the upscaled DLSS output into the current backbuffer, recording all
+    /// barriers on the supplied (dedicated DLSS) command list.
+    bool CopyDlssOutputToBackBuffer(ID3D12GraphicsCommandList* cmdList,
+                                    ID3D12Resource* captureReadback = nullptr,
+                                    const D3D12_PLACED_SUBRESOURCE_FOOTPRINT* captureFootprint = nullptr);
+    /// Tonemap path: copy the upscaled HDR image into color grading's input.
+    bool CopyDlssOutputToSceneColor(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* sceneColor);
+    ID3D12Resource* m_DlssOutputResource {nullptr};
 
     UINT getCurrentBackBufferIndex() const { return m_CurrentBackBufferIndex; }
     ID3D12DescriptorHeap* GetCbvSrvUavDescriptorHeap();
@@ -685,6 +732,10 @@ private:
     ComPtr<ID3D12GraphicsCommandList> m_CommandLists[3];
     ComPtr<ID3D12DescriptorHeap> m_RtvHeap;
     ComPtr<ID3D12DescriptorHeap> m_DsvHeap;
+    DX12Image* m_DiagCaptureImage {nullptr};
+    ID3D12Resource* m_DiagCaptureBuffer {nullptr};
+    uint32_t m_DiagCaptureBufferOffset {0};
+    uint32_t m_DiagCaptureBufferSize {0};
     ComPtr<ID3D12DescriptorHeap> m_CbvSrvUavHeap;
     ComPtr<ID3D12DescriptorHeap> m_SamplerHeap;
     ComPtr<ID3D12CommandSignature> m_DispatchIndirectSignature;

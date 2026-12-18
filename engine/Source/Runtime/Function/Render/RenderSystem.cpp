@@ -1790,24 +1790,55 @@ void RenderSystem::InitializeUIRenderBackend(WindowUI* window_ui)
 void RenderSystem::SyncGameCameraFromMainCamera()
 {
     std::shared_ptr<RenderCamera> game_camera = GetCamera(ViewportType::game);
-    if (!game_camera)
+
+    // 原实现直接解引用 GET_SYSTEM(WorldManager)，headless / 关卡切换瞬间它会是
+    // nullptr。先判空再取关卡。
+    WorldManager* world_manager = GET_SYSTEM(WorldManager);
+    Level* current_level = (world_manager != nullptr)
+                               ? world_manager->getCurrentActiveLevel()
+                               : nullptr;
+    CameraComponent* main_camera_component =
+        (current_level != nullptr) ? current_level->GetMainCameraComponent() : nullptr;
+
+    const Vector3 before = game_camera ? game_camera->position() : Vector3::ZERO;
+    if (game_camera && main_camera_component)
     {
-        return;
+        main_camera_component->ApplyToGameRenderCamera(*game_camera);
     }
 
-    Level* current_level = GET_SYSTEM(WorldManager)->getCurrentActiveLevel();
-    if (current_level == nullptr)
+    // 限流心跳：相机错了画面照样能出（只是内容是空的），这种 silent wrong 必须
+    // 可观测 —— 与 0x0 视口、aspect 对不上是同一类教训。
+    // G2 二分门：一条日志给出同步前后 pose、实际生效的 forward/up/fov，以及场景
+    // 实体总数和 game 视口的可见 / 不透明节点数。本函数在 TickRenderThread 的
+    // DX12 分支开头调用，所以 visible 计数是上一帧 published 的那组（稳态下与
+    // 当前帧一致）：visGame=0 指向相机朝向或剔除，visGame>0 而画面仍纯色则指向
+    // 绘制 / 呈现阶段。
+    static int s_camera_sync_probe = 0;
+    if (s_camera_sync_probe < 3 || s_camera_sync_probe % 600 == 0)
     {
-        return;
+        const Vector3 after = game_camera ? game_camera->position() : Vector3::ZERO;
+        const Vector3 fwd = game_camera ? game_camera->forward() : Vector3::ZERO;
+        const Vector3 up = game_camera ? game_camera->up() : Vector3::ZERO;
+        const float fov_x = game_camera ? game_camera->getFOV().x : 0.0f;
+        const float fov_y = game_camera ? game_camera->getFOV().y : 0.0f;
+        const float aspect = game_camera ? game_camera->getAspect() : 0.0f;
+        const size_t entities = m_RenderScene ? m_RenderScene->m_RenderEntities.size() : 0;
+        const size_t vis_game =
+            m_RenderScene ? m_RenderScene->GetMainCameraVisibleMeshNodes(ViewportType::game).size() : 0;
+        const size_t opaque_game =
+            m_RenderScene ? m_RenderScene->GetMainCameraOpaqueMeshNodes(ViewportType::game).size() : 0;
+        LOG_INFO(ZRender,
+                 "CameraSync n={} hasGameCam={} hasWorldMgr={} hasLevel={} hasMainCam={} "
+                 "before=({},{},{}) after=({},{},{}) fwd=({},{},{}) up=({},{},{}) "
+                 "fov=({},{}) aspect={} entities={} visGame={} opaqueGame={}",
+                 s_camera_sync_probe, game_camera != nullptr, world_manager != nullptr,
+                 current_level != nullptr, main_camera_component != nullptr,
+                 before.x, before.y, before.z,
+                 after.x, after.y, after.z,
+                 fwd.x, fwd.y, fwd.z, up.x, up.y, up.z,
+                 fov_x, fov_y, aspect, entities, vis_game, opaque_game);
     }
-
-    CameraComponent* main_camera_component = current_level->GetMainCameraComponent();
-    if (main_camera_component == nullptr)
-    {
-        return;
-    }
-
-    main_camera_component->ApplyToGameRenderCamera(*game_camera);
+    ++s_camera_sync_probe;
 }
 
 void RenderSystem::ProcessSwapData()

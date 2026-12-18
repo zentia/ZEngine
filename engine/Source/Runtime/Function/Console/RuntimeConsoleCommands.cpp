@@ -23,6 +23,8 @@
 #include "Runtime/UMG/Core/UMGViewport.h"
 #include "Runtime/UMG/Core/UUserWidget.h"
 #include "Runtime/UMG/Demo/UMGDemoWidget.h"
+#include "Runtime/UMG/Demo/UWanderingBladeHud.h"
+#include "Runtime/Scripting/ScriptUMG/ScriptUMG.h"
 
 #include <cstdlib>
 #include <memory>
@@ -447,6 +449,31 @@ namespace
         return true;
     }
 
+    // Wandering Blade's in-game HUD. The child names (Title / Status / Health /
+    // Qi / Hint) match BladeDirector.Hud(), so injecting the widget into
+    // ScriptUMG's single-HUD slot lets TS drive live HP / qi / stance text.
+    bool CmdUmgGame(const std::vector<std::string>& args)
+    {
+        static std::shared_ptr<ZUMG::UWanderingBladeHud> s_hud;
+        const std::string sub = args.empty() ? "show" : args[0];
+
+        if (sub == "hide" || (sub == "toggle" && s_hud && s_hud->IsInViewport()))
+        {
+            if (s_hud) { s_hud->RemoveFromViewport(); }
+            LOG_INFO(ZConsole, "umg.game: hidden");
+            return true;
+        }
+
+        if (!s_hud)
+        {
+            s_hud = std::make_shared<ZUMG::UWanderingBladeHud>();
+            UMG::SetHudForScripting(s_hud);
+        }
+        s_hud->AddToViewport(1);
+        LOG_INFO(ZConsole, "umg.game: HUD shown");
+        return true;
+    }
+
     std::shared_ptr<ZUMG::UUserWidget>& LoadedUmgAsset()
     {
         static std::shared_ptr<ZUMG::UUserWidget> s_loaded;
@@ -538,6 +565,7 @@ void RegisterRuntimeConsoleCommands(ConsoleManager& console)
     console.RegisterCommand("spine.alpha", "Alpha of a GPU-Spine track's current entry. Usage: spine.alpha <track> <alpha>",
                             CmdSpineAlpha);
     console.RegisterCommand("umg.demo", "Toggle the UMG demo UserWidget. Usage: umg.demo [show|hide|toggle]", CmdUmgDemo);
+    console.RegisterCommand("umg.game", "Show/hide the Wandering Blade HUD. Usage: umg.game [show|hide|toggle]", CmdUmgGame);
     console.RegisterCommand("umg.save", "Serialize the UMG demo tree to a .zasset. Usage: umg.save [url]", CmdUmgSave);
     console.RegisterCommand("umg.load", "Load + show a UMG widget .zasset. Usage: umg.load [url]", CmdUmgLoad);
 

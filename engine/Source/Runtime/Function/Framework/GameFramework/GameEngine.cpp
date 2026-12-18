@@ -143,6 +143,15 @@ int GameEngine::Run()
         return 1;
     }
 
+    // WindowsApplication / LinuxApplication create the main window hidden (the
+    // editor reveals it after its splash screen). Until this call, ShowWindow()
+    // was only reached from EditorApplication / EditorUI, so a standalone
+    // ZGame player created a perfectly valid window + DX12 swapchain that
+    // stayed invisible: the user saw just the parent cmd console. Show it before
+    // the frame loop so input/focus are wired to a visible surface from frame 1.
+    // On host-driven platforms (Android/iOS/Web) ShowMainWindow() is a no-op.
+    window_system->ShowWindow();
+
     // 与 Application::Run() 结构一致，区别只在每帧末尾多跑一次游戏层 Tick：
     // GameInstance（跨关卡数据）→ 各 LocalPlayer（→ 其 PlayerController）。
     // 放在 TickOneFrame 之后，保证本帧的输入与物理已经推进过。

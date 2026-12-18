@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Stage a REAL, source-free Player installation and prove a packaged behaviour ticks.
+"""Stage a REAL, source-free Player installation and prove a packaged behaviour ticks
+AND that a packaged mesh becomes a visible render entity.
+
+Fifth round: the earlier fixture deliberately carried no meshes/materials so a
+missing content dependency could not be mistaken for a scripting failure. That
+isolation did its job for #8, but it also meant the 20/20 suite passed with
+``0 render entities`` -- frames were produced with nothing in them. The probe
+now authors a real cube + material as project JSON; the builder's 4c pass ships
+them in shared.zbundle, and the assertions below require the bytes, the
+RenderEntity and main-camera visibility, not just a rendered frame.
 
 This is the strict form of the packaged-player verification (PR-PAK1 follow-up,
 defects #7 and #9). The install directory contains ONLY:
@@ -67,6 +76,12 @@ from pathlib import Path
 PROBE_GUID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 PROBE_MODULE = "ZPakProbe"
 PROBE_SCENE = "asset/level/probe.scene"
+# The "cube.mesh.json" / "white.material.json" basenames are load-bearing:
+# RenderScene::ShouldTrackVisibilityDebug() and BaseRenderer's material debug
+# key off those substrings to emit the render-entity / visibility evidence we
+# assert on. Both are authored INTO the probe project (never into the install).
+PROBE_MESH = "asset/objects/basic/cube.mesh.json"
+PROBE_MATERIAL = "asset/objects/basic/white.material.json"
 
 ZPROJECT = """name: ZProbe
 description: Minimal packaged-player probe carrying a TypeScriptComponent.
@@ -85,9 +100,11 @@ textures_dir: Textures
 models_dir: Models
 """
 
-# A plain authored scene: one GameObject with a Transform and a bound
-# TypeScriptComponent. Deliberately no meshes/materials so a missing content
-# dependency cannot be mistaken for a scripting failure.
+# An authored scene with (a) the TypeScriptComponent probe and (b) a real cube
+# plus a material. The geometry is what turns "the render path produced a frame"
+# into "the frame has something in it". Both assets are plain JSON authored in
+# the project root, so AssetBundleBuilder's 4c pass ships them in shared.zbundle
+# and the source-free install can only obtain them from a mounted bundle.
 SCENE = """externals: []
 objects:
   - fileID: 1
@@ -146,6 +163,82 @@ objects:
         m_script_guid: __GUID__
         m_class_name: ""
         m_serialized_fields: []
+  - fileID: 5
+    type: GameObject
+    data:
+      GameObject:
+        m_Name: VisibleCube
+        m_DefinitionUrl: ""
+        m_Component:
+          - component:
+              m_FileID: 0
+              m_PathID: 6
+          - component:
+              m_FileID: 0
+              m_PathID: 7
+          - component:
+              m_FileID: 0
+              m_PathID: 8
+  - fileID: 6
+    type: Transform
+    data:
+      Transform:
+        enabled: true
+        m_LocalRotation:
+          w: 1
+          x: 0
+          y: 0
+          z: 0
+        m_LocalPositionD:
+          x: 0
+          y: 0
+          z: 0
+        m_LocalPosition:
+          x: 0
+          y: 0
+          z: 0
+        m_LocalScale:
+          x: 1
+          y: 1
+          z: 1
+        m_Father:
+          m_FileID: 0
+          m_PathID: 0
+        m_Children: []
+  - fileID: 7
+    type: MeshFilter
+    data:
+      MeshFilter:
+        enabled: true
+        mesh_asset: asset/objects/basic/cube.mesh.json
+  - fileID: 8
+    type: MeshRenderer
+    data:
+      MeshRenderer:
+        enabled: true
+        sub_meshes:
+          - mesh: asset/objects/basic/cube.mesh.json
+            transform:
+              m_positionD:
+                x: 0
+                y: 0
+                z: 0
+              m_position:
+                x: 0
+                y: 0
+                z: 0
+              m_scale:
+                x: 1
+                y: 1
+                z: 1
+              m_rotation:
+                w: 1
+                x: 0
+                y: 0
+                z: 0
+            material: ""
+        shared_materials:
+          - asset/objects/basic/white.material.json
 """
 
 TS_SOURCE = """export class ZPakProbe extends Behaviour {
@@ -214,13 +307,41 @@ def run_process(argv, timeout, label, stdout_path, cwd=None, env=None):
     return proc.returncode, stdout_path.read_text(encoding="utf-8", errors="replace")
 
 
-def write_probe_project(out_root):
-    """Author a complete minimal project. Never touches repository assets."""
+def write_probe_project(out_root, geometry_mode="normal"):
+    """Author a complete minimal project. Never touches repository assets.
+
+    ``geometry_mode="missing"`` is the negative control: the scene still
+    references the cube/material, but the JSON files are never authored, so
+    builder 4c cannot ship them. Every geometry assertion must turn red while
+    the script/regression assertions stay green.
+    """
     out_root.mkdir(parents=True, exist_ok=True)
     (out_root / "ZProbe.zproject").write_text(ZPROJECT, encoding="utf-8")
     (out_root / "asset" / "level").mkdir(parents=True, exist_ok=True)
     (out_root / "asset" / "level" / "probe.scene").write_text(
         SCENE.replace("__GUID__", PROBE_GUID), encoding="utf-8")
+    # Author real geometry into the PROJECT (not the install). Copy the engine's
+    # canonical cube so winding/vertex layout is exactly what the importer
+    # expects; a hand-rolled mesh with the wrong winding would be culled and
+    # turn this into a fake-negative. The material deliberately references no
+    # textures: 4c only ships *.json, so a .tga path could never resolve in a
+    # source-free install and would muddy the visibility evidence.
+    if geometry_mode == "normal":
+        mesh_dir = out_root / "asset" / "objects" / "basic"
+        mesh_dir.mkdir(parents=True, exist_ok=True)
+        engine_cube = (Path(__file__).resolve().parent.parent / "engine" /
+                       "asset" / "objects" / "basic" / "cube.mesh.json")
+        if not engine_cube.is_file():
+            fail(f"fixture mesh missing: {engine_cube}", 2)
+        shutil.copy2(engine_cube, mesh_dir / Path(PROBE_MESH).name)
+        (mesh_dir / Path(PROBE_MATERIAL).name).write_text(
+            json.dumps({
+                "base_colour_texture_file": "",
+                "metallic_roughness_texture_file": "",
+                "normal_texture_file": "",
+                "occlusion_texture_file": "",
+                "emissive_texture_file": "",
+            }, indent=4), encoding="utf-8")
     (out_root / "Scripts").mkdir(exist_ok=True)
     (out_root / "Scripts" / f"{PROBE_MODULE}.ts").write_text(TS_SOURCE, encoding="utf-8")
     (out_root / "Intermediate" / "Scripts").mkdir(parents=True, exist_ok=True)
@@ -361,6 +482,11 @@ def main():
                              "(default); copy: hand-rolled staging as a control")
     parser.add_argument("--build-dir", default=None,
                         help="configured CMake build tree (default: <repo>/build)")
+    parser.add_argument("--geometry-mode", default="normal",
+                        choices=("normal", "missing"),
+                        help="negative control: omit the cube/material JSON from "
+                             "the authored project so no geometry can reach the "
+                             "bundle; the geometry assertions must turn red")
     args = parser.parse_args()
 
     bin_dir = repo / "bin" / args.config.capitalize()
@@ -376,7 +502,7 @@ def main():
             fail(f"{label} not found: {binary} (build it first)", 2)
 
     # ---------------------------------------------------------------- author --
-    project_file = write_probe_project(probe_root)
+    project_file = write_probe_project(probe_root, args.geometry_mode)
     log(f"authored probe project: {probe_root}")
 
     # ------------------------------------------------------------------ pack --
@@ -495,6 +621,49 @@ def main():
     check(source_free,
           "zero source assets on disk yet the module executed",
           "install layout regressed to shipping .ts/.js/global JSON")
+
+    # ---- visible geometry (fifth round) ---------------------------------
+    # "The render path ran a frame" used to pass with an empty scene. Require
+    # the whole chain instead: bytes -> RenderEntity -> frustum visibility.
+    check(re.search(r"FileSystem: '[^']*cube\.mesh\.json' served from a mounted bundle",
+                    text) is not None,
+          "mesh geometry bytes served from a bundle",
+          "the cube mesh was read off disk (or never read at all)")
+    check(re.search(r"FileSystem: '[^']*white\.material\.json' served from a mounted bundle",
+                    text) is not None,
+          "material bytes served from a bundle",
+          "the material JSON was read off disk (or never read at all)")
+    entity = re.search(r"buildRenderEntity tracked mesh='[^']*cube\.mesh\.json'[^\n]*",
+                       text)
+    check(entity is not None,
+          "render entity built from the packaged mesh",
+          "no RenderEntity was created for the cube")
+    # NOTE: mesh_cached is a CACHE-HIT flag, not a geometry-present flag -- the
+    # first build legitimately logs FALSE. Do not assert on it. Use the bbox and
+    # the render-scene counters instead.
+    check(entity is not None and
+          re.search(r"bbox_min=\(-0\.5[^\n]*bbox_max=\(0\.5",
+                    entity.group(0)) is not None,
+          "render entity has a non-degenerate geometry bounding box",
+          "bounding box is empty/NaN -- mesh vertices never made it in")
+    counters = re.findall(
+        r"CameraSync n=\d+ [^\n]* entities=(\d+) visGame=(\d+) opaqueGame=(\d+)",
+        text)
+    check(any(all(int(v) >= 1 for v in triple) for triple in counters),
+          "render scene reports visible opaque entities (was 0)",
+          f"CameraSync counters: {counters[:4] or 'none'}")
+    visible = re.findall(
+        r"main camera visibility viewport=Game instance=\d+ visible=(\w+)", text)
+    check("TRUE" in visible or "1" in visible,
+          "packaged mesh visible to the main camera",
+          f"visibility samples: {','.join(visible[:6]) or 'none'}")
+    check("buildRenderEntity skipped mesh upload" not in text,
+          "no mesh upload was skipped",
+          "a renderer had no geometry to upload")
+    check("render entities exist but none are visible" not in text,
+          "render entities survived frustum culling",
+          "MainCameraRp1Pass reported entities but zero visible nodes")
+
     check("MainCameraRp1Pass: RP1 is driven" in text or
           "recording frame" in text,
           "render path ran at least one frame")
@@ -510,8 +679,8 @@ def main():
         f"{','.join(updates[:10])}")
     if passed != len(checks):
         fail("installed-player e2e failed; see the FAIL lines above", 1)
-    log("PASS - source-free installed Player booted entirely from bundles "
-        "and its TypeScript behaviour ticked")
+    log("PASS - source-free installed Player booted entirely from bundles, "
+        "its TypeScript behaviour ticked and a packaged mesh was visible")
     return 0
 
 

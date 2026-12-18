@@ -54,6 +54,9 @@ list(FILTER EDITOR_SOURCES EXCLUDE REGEX ".*/Build/[Tt]est/.*")
 list(FILTER EDITOR_SOURCES EXCLUDE REGEX ".*/Launcher/[Tt]est/.*")
 # Editor/Prefab/Test/ carries PrefabEndToEndSmokeTest.cpp (own main()).
 list(FILTER EDITOR_SOURCES EXCLUDE REGEX ".*/Prefab/[Tt]est/.*")
+# Editor/Scripting/Test/ carries EditorScriptWindowTests.cpp (own main()).
+# EditorScriptWindowRegistry.cpp itself stays in EDITOR_SOURCES -- ZEditor needs it.
+list(FILTER EDITOR_SOURCES EXCLUDE REGEX ".*/Scripting/[Tt]est/.*")
 # LuaMemPreview is Windows-only: it pulls <windows.h> / <commdlg.h> / <shellapi.h>
 # for the open-file dialog and console attachment. The directory is self-contained
 # (nothing outside it calls in), so dropping it whole costs nothing elsewhere.
@@ -439,6 +442,7 @@ add_subdirectory(Undo/Test)
 add_subdirectory(Build/Test)
 add_subdirectory(Launcher/Test)
 add_subdirectory(Prefab/Test)
+add_subdirectory(Scripting/Test)
 
 set(_EDITOR_CONFIG_BIN "${BINARY_ROOT_DIR}/$<CONFIG>")
 set(POST_BUILD_COMMANDS

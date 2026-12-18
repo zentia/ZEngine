@@ -1,0 +1,30 @@
+# =============================================================================
+# Wandering Blade - a native 3D single-player wuxia game for ZGame.
+#
+# ZGameSmoke is the reference for the format. Content paths inside .scene /
+# .prefab are project-root relative (asset/objects/...), so this project shares
+# the engine's prefab + mesh tree through a Windows junction at asset/objects
+# (run setup.bat once on a fresh checkout; no asset duplication).
+#
+# Launch:  run.bat   (or bin/Debug/ZGame.exe -p <this file>)
+# Verify:  python verify.py
+# =============================================================================
+name: WanderingBlade
+description: Wandering Blade - a native 3D single-player wuxia action game built on the ZEngine runtime.
+version: 1.0.0
+engine_version: 0.1.0
+startup_level: asset/level/wandering_blade.scene
+content_dir: asset
+config_dir: Config
+saved_dir: Saved
+source_dir: source
+scripts_dir: Scripts
+intermediate_dir: Intermediate
+shaders_dir: Shaders
+data_dir: Data
+textures_dir: Textures
+models_dir: Models
+tags:
+  - game
+  - 3d
+  - standalone

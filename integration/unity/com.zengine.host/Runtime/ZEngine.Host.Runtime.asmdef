@@ -1,0 +1,14 @@
+{
+  "name": "ZEngine.Host.Runtime",
+  "rootNamespace": "ZEngine.Host",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

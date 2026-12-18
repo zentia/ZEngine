@@ -209,6 +209,64 @@ namespace
     /// `--verbose`，或者设环境变量 `ZENGINE_SMOKE_VERBOSE=1`。
     bool g_Verbose = false;
 
+    /// 夹具需要一个**真能写**的临时目录，而系统 %TEMP% 未必给得起。
+    ///
+    /// Windows 上低完整性级别（Low IL）进程只能写带 Low Mandatory Level 标签的
+    /// 目录：本机 dev build 正是如此 —— BqLog 写得进 LocalLow、build 树也写得进，
+    /// 唯独默认 Medium IL 的 %TEMP% 里 fopen / ofstream 一律失败。后果是
+    /// AX14/AX15/AX16/AW1 恒红、基线 rc=1，47 个 rc-based 变异 harness 全部假绿
+    /// （见 doc/MUTATION_HARNESS_BASELINE.md）。
+    ///
+    /// 所以先探测一次；不可写就把进程内的 TMP/TEMP 重定向到 exe 同目录（build 树，
+    /// Low IL 可写）。后续所有 `temp_directory_path()` 与
+    /// `Application::GetTemporaryCachePath()` 自动落到那里，被测语义完全不变。
+    void EnsureWritableTempDir(const char* argv0)
+    {
+        namespace fs = std::filesystem;
+        const fs::path temp = fs::temp_directory_path();
+        const fs::path probe = temp / "zengine_smoke_tmp_probe.tmp";
+        {
+            std::ofstream out(probe, std::ios::binary);
+            if (out)
+            {
+                out.close();
+                std::error_code ignored;
+                fs::remove(probe, ignored);
+                return;
+            }
+        }
+
+        std::error_code ec;
+        fs::path fallback = fs::absolute(argv0, ec).parent_path() / "_smoke_tmp";
+        if (ec)
+        {
+            fallback = fs::current_path(ec) / "_smoke_tmp";
+        }
+        fs::create_directories(fallback, ec);
+        const fs::path fallback_probe = fallback / "probe.tmp";
+        {
+            std::ofstream out(fallback_probe, std::ios::binary);
+            if (!out)
+            {
+                std::fprintf(stderr, "[smoke] WARNING: neither %s nor %s is writable\n",
+                             temp.string().c_str(), fallback.string().c_str());
+                return;
+            }
+        }
+        fs::remove(fallback_probe, ec);
+
+        // _putenv_s 同时更新 CRT 与 Win32 进程环境，GetTempPathW 才会读到新值；
+        // POSIX 侧 temp_directory_path() 只认 TMPDIR。
+        const std::string value = fallback.string();
+#if defined(_MSC_VER)
+        _putenv_s("TMP", value.c_str());
+        _putenv_s("TEMP", value.c_str());
+#else
+        setenv("TMPDIR", value.c_str(), 1);
+#endif
+        std::printf("[smoke] system temp is not writable; using %s\n", value.c_str());
+    }
+
     void Check(bool ok, const char* id, const char* what)
     {
         ++g_Checks;
@@ -16850,6 +16908,9 @@ int main(int argc, char** argv)
     // would then swallow every line printed before it. Unbuffered keeps the log
     // honest.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+
+    // 必须赶在任何测试之前：好几组断言要往临时目录现写 probe 文件。
+    EnsureWritableTempDir(argv[0]);
 
     // 默认只打印失败（3500 条全量输出里找红行太费劲）。`--verbose` 或者
     // `ZENGINE_SMOKE_VERBOSE=1` 打开全量。

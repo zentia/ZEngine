@@ -102,13 +102,20 @@ namespace
     // C++20 起 u8string() 返回 std::u8string；日志 / 错误串统一要 UTF-8 的 std::string
     std::string ToUtf8(const std::filesystem::path& p)
     {
-        const std::u8string s = p.u8string();
+        // C++17 libc++ returns std::string here, C++20 returns std::u8string.
+        const auto s = p.u8string();
         return std::string(s.begin(), s.end());
     }
 
     std::filesystem::path FromUtf8(const std::string& s)
     {
+#if defined(_WIN32) && defined(__cpp_lib_char8_t)
         return std::filesystem::path(std::u8string(s.begin(), s.end()));
+#else
+        // POSIX path::value_type is char (native UTF-8); libc++'s C++17
+        // <filesystem> has no u8string path constructor.
+        return std::filesystem::path(s);
+#endif
     }
 
     // 两层：控制台实例画在 UI 层（视口像素空间、无深度）；世界实例（SpineRenderer）画在 RP1 的

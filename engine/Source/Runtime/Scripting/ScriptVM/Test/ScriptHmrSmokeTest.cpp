@@ -34,6 +34,7 @@
 #include "Runtime/Scripting/Wrapper/ScriptEnv.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -142,12 +143,52 @@ namespace
         }
         return out;
     }
+
+    /// 同其余 smoke test 的 EnsureWritableTempDir：Low IL 进程写不了系统 %TEMP%，
+    /// g_Root 必须落到可写处，否则 H3/H4/H5 恒红。见
+    /// doc/MUTATION_HARNESS_BASELINE.md §10.5。
+    void EnsureWritableTempDir(const char* argv0)
+    {
+        namespace fs = std::filesystem;
+        const fs::path temp = fs::temp_directory_path();
+        const fs::path probe = temp / "zengine_smoke_tmp_probe.tmp";
+        {
+            std::ofstream out(probe, std::ios::binary);
+            if (out)
+            {
+                out.close();
+                std::error_code ignored;
+                fs::remove(probe, ignored);
+                return;
+            }
+        }
+
+        std::error_code ec;
+        fs::path fallback = fs::absolute(argv0, ec).parent_path() / "_smoke_tmp";
+        if (ec)
+        {
+            fallback = fs::current_path(ec) / "_smoke_tmp";
+        }
+        fs::create_directories(fallback, ec);
+        const std::string value = fallback.string();
+#if defined(_MSC_VER)
+        _putenv_s("TMP", value.c_str());
+        _putenv_s("TEMP", value.c_str());
+#else
+        setenv("TMPDIR", value.c_str(), 1);
+#endif
+        std::printf("[smoke] system temp is not writable; using %s\n", value.c_str());
+    }
 }  // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    (void)argc;
     // 管道下 stdout 全缓冲，进程退出时会丢 —— 见 SpineGpuBenchmark 那条老坑。
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+
+    // 必须赶在 g_Root 赋值之前：HMR 的新旧模块都写在 temp_directory_path() 下。
+    EnsureWritableTempDir(argv[0]);
 
     std::printf("=== P8 HMR 冒烟测试 ===\n\n");
 

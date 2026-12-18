@@ -77,4 +77,63 @@ public:
     /// cannot be synthesised from a script.
     ZFUNCTION()
     static bool InvokeButton(const eastl::string& label);
+
+    // ---- P6: runtime-registrable script EditorWindows (#1) -----------------
+    //
+    // Unlike the seven methods above (which all address the ONE built-in
+    // "Script Panel"), these create/destroy real dockable windows, each with
+    // its own lines and buttons.  The C++ side lives in
+    // EditorScriptWindowRegistry; EditorUI mounts/unmounts the dock panel via
+    // its host callback.  Kept on this facade so the editor script domain's
+    // ZCLASS manifest does not change (no new generated translation unit).
+    //
+    // Re-registering a title is idempotent (a script reload must not duplicate
+    // a window), and built-in titles such as "Inspector" are reserved.
+
+    /// Creates (or refreshes) a window titled `title`. Returns false for an
+    /// empty / reserved title.
+    ZFUNCTION()
+    static bool RegisterWindow(const eastl::string& title, bool default_open);
+
+    /// Destroys the window and its content. Returns false if it did not exist.
+    ZFUNCTION()
+    static bool UnregisterWindow(const eastl::string& title);
+
+    ZFUNCTION()
+    static bool HasWindow(const eastl::string& title);
+
+    ZFUNCTION()
+    static int GetWindowCount();
+
+    /// Title at registration-order `index`, or "" when out of range.
+    ZFUNCTION()
+    static eastl::string GetWindowTitleAt(int index);
+
+    /// Replaces a window's text content; false when the window is not registered.
+    ZFUNCTION()
+    static bool SetWindowLines(const eastl::string& title, const std::vector<eastl::string>& lines);
+
+    /// Adds (or replaces) one action row; false for an empty label/callback or
+    /// an unknown window.
+    ZFUNCTION()
+    static bool AddWindowButton(const eastl::string& title, const eastl::string& label,
+                                const eastl::string& module, const eastl::string& function_name);
+
+    ZFUNCTION()
+    static int ClearWindowButtons(const eastl::string& title);
+
+    /// Clears lines and buttons but keeps the window registered.
+    ZFUNCTION()
+    static bool ClearWindow(const eastl::string& title);
+
+    ZFUNCTION()
+    static std::vector<eastl::string> GetWindowLines(const eastl::string& title);
+
+    ZFUNCTION()
+    static int GetWindowButtonCount(const eastl::string& title);
+
+    /// Invokes a window button's handler headlessly, the same way
+    /// EditorMenu.InvokeItem / InvokeButton do.
+    ZFUNCTION()
+    static bool InvokeWindowButton(const eastl::string& title, const eastl::string& label);
 };

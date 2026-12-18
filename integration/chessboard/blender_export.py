@@ -484,7 +484,9 @@ def parse_glb(data: bytes) -> Dict[str, Any]:
                     raise ValueError("attribute references an out-of-range accessor")
             if not 0 <= primitive["indices"] < len(doc["accessors"]):
                 raise ValueError("indices reference an out-of-range accessor")
-            if not 0 <= primitive["material"] < len(doc["materials"]):
+            # glTF 2.0 里 primitive.material 是可选字段（缺省用默认材质）。
+            # Hunyuan3D-2.1 shape-only 产物不带 material 槽，这里不能硬索引。
+            if "material" in primitive and not 0 <= primitive["material"] < len(doc["materials"]):
                 raise ValueError("primitive references an out-of-range material")
     for node in doc["nodes"]:
         if "mesh" in node and not 0 <= node["mesh"] < len(doc["meshes"]):

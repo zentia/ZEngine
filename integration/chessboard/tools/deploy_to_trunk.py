@@ -63,6 +63,16 @@ Blender 交付物（美术在 Blender 里调整）部署到
      `sky_gradient` 材质对它的贴图绑定。打开场景确认没有
      `Missing Script` / `Missing Texture`，材质 shader 仍是
      `Assets/CustomResources/OSG_Default.mat`（不是 Standard）。
+  3b. **挂载外部网格消费端（关键，否则装饰物全是 proxy 长方体/圆柱）**：
+     离线场景里 `ExternalMeshRoot` 只有空 Transform，没有 `ZExternalMeshBinder`
+     脚本（binder 在外部编译的 Scripts.dll 里，GUID/类型 fileID 只能由 Unity
+     AddComponent 确定，离线写 m_Script 必 Missing）。步骤：
+       a. 菜单 `GameScriptBuilder/ForceRebuildAll`（Ctrl+Shift+T），让
+          Scripts.dll 收录 `ZEngine.Chessboard.ZExternalMeshBinder`；
+       b. 菜单 `ZEngine/棋盘/挂载外部网格消费端`，让 Unity AddComponent
+          到 ExternalMeshRoot 并保存场景；
+       c. 之后 binder 的 Start() 会读 manifest → 加载 10 个真实 glb（ZBRD
+          缓存）→ 按 anchor 摆放 → 关掉 proxy。
      AI 全景是「全景风格图」而非严格相机投影，若接缝/构图不合用美术要求，
      替换 `assets/sky_panorama.jpg` 后重跑生成器即可。
   4. 美术在 Blender 里打开 `Assets/ZEngineChessboard/Blender/build_ac90.py`
@@ -97,10 +107,25 @@ import blender_export  # pyright: ignore[reportImplicitRelativeImport]  # noqa: 
 import external_mesh  # pyright: ignore[reportImplicitRelativeImport]  # noqa: E402
 
 SPEC_PATH = os.path.join(ROOT, "board-spec.json")
-STYLE_PATH = os.path.join(ROOT, "style-pack.json")
-VISUAL_PATH = os.path.join(ROOT, "visual-pack.json")
 ASSETS = os.path.join(ROOT, "assets")
 BUILD = os.path.join(ROOT, "build")
+
+
+def style_paths(suffix: str) -> tuple[str, str, str, str, str]:
+    """按风格后缀推导 5 个关键路径（zbrd / manifest / style-pack / visual-pack / 场景）。
+
+    星海默认空后缀（board.zbrd / style-pack.json / visual-pack.json /
+    ART_OS_AC90_HD.unity）；秋日传 `autumn`（board-autumn.zbrd /
+    style-pack-autumn.json / visual-pack-autumn.json / ART_OS_AC90_HD.autumn.unity）。
+    """
+    tag = ("-" + suffix) if suffix else ""
+    dot = ("." + suffix) if suffix else ""
+    zbrd = os.path.join(BUILD, "board%s.zbrd" % tag)
+    manifest = os.path.join(BUILD, "board%s.manifest.json" % tag)
+    style = os.path.join(ROOT, "style-pack%s.json" % tag)
+    visual = os.path.join(ROOT, "visual-pack%s.json" % tag)
+    scene = os.path.join(BUILD, "ART_OS_AC90_HD%s.unity" % dot)
+    return zbrd, manifest, style, visual, scene
 
 
 def sha256(path: str) -> str:
@@ -111,7 +136,8 @@ def sha256(path: str) -> str:
     return digest.hexdigest()
 
 
-def plan(spec: dict[str, Any]) -> list[tuple[str, str, str]]:
+def plan(spec: dict[str, Any], suffix: str = "") -> list[tuple[str, str, str]]:
+    zbrd_name, manifest_name, style_path, visual_path, scene_name = style_paths(suffix)
     project = spec["target"]["project_root"]
     scripts = spec["target"]["scripts_root"]
     asset_dir = os.path.join(project, "Assets", "ZEngineChessboard")
@@ -122,21 +148,21 @@ def plan(spec: dict[str, Any]) -> list[tuple[str, str, str]]:
     # 不需要 TextAsset GUID，也不需要 Unity 导入 glb（项目没有 glTF 运行库）。
     streaming = os.path.join(project, "Assets", "StreamingAssets",
                              "ZEngineChessboard")
-    with open(VISUAL_PATH, "r", encoding="utf-8") as handle:
+    with open(visual_path, "r", encoding="utf-8") as handle:
         visual = json.load(handle)
     items = [
-        (os.path.join(BUILD, "board.zbrd"),
+        (zbrd_name,
          os.path.join(asset_dir, "board.zbrd"), "共享几何（唯一真源产物）"),
-        (os.path.join(BUILD, "board.manifest.json"),
+        (manifest_name,
          os.path.join(asset_dir, "board.manifest.json"), "清单 / 灯光 / LOD / 视觉摘要"),
         (SPEC_PATH, os.path.join(asset_dir, "board-spec.json"), "冻结核心几何契约与槽位"),
-        (STYLE_PATH,
+        (style_path,
          os.path.join(asset_dir, "style-pack.json"), "AI 可替换的外围装饰风格包 + 冻结的单体资产引用契约"),
-        (VISUAL_PATH,
+        (visual_path,
          os.path.join(asset_dir, "visual-pack.json"), "AI 生成的天空盒 / 后处理 / 材质 / Volume"),
         (os.path.join(ROOT, "unity", "ZChessboardGenerator.cs"),
          os.path.join(editor_dir, "ZChessboardGenerator.cs"), "Unity Editor 只读诊断"),
-        (os.path.join(BUILD, "ART_OS_AC90_HD.unity"),
+        (scene_name,
          os.path.join(project, "Assets", "Scenes", "pvp", "ART_OS_AC90_HD.unity"),
          "离线生成的高配场景（Unity 不需要跑生成菜单）"),
     ]
@@ -152,16 +178,16 @@ def plan(spec: dict[str, Any]) -> list[tuple[str, str, str]]:
                       "贴图固定 GUID 元数据"))
     # 契约驱动的参考图部署：只部署 external_mesh_contract 真正引用到的图片，
     # 并保持包内相对路径不变（trunk 里 style-pack.json 也能解析 reference_image）。
-    with open(STYLE_PATH, "r", encoding="utf-8") as handle:
+    with open(style_path, "r", encoding="utf-8") as handle:
         style_pack = json.load(handle)
     contract = style_pack.get("external_mesh_contract", {})
     if contract.get("reference_images_deployed"):
         for entry in contract["items"]:
             relative = entry["reference_image"]
-            suffix = zboard.package_relative(
+            rel = zboard.package_relative(
                 relative, "reference_image of `%s`" % entry.get("asset_id", "?"))
-            items.append((os.path.join(ROOT, suffix),
-                          os.path.join(asset_dir, suffix),
+            items.append((os.path.join(ROOT, rel),
+                          os.path.join(asset_dir, rel),
                           "单体装饰参考图（混元 3D 图生 3D 输入，美术素材）"))
     # 外部单体装饰消费链路：清单 + glb + Unity 网格缓存 + 运行时脚本。
     items.append((os.path.join(ROOT, "unity", "ZExternalMeshBinder.cs"),
@@ -170,9 +196,9 @@ def plan(spec: dict[str, Any]) -> list[tuple[str, str, str]]:
     items.append((os.path.join(ROOT, "unity", "ZExternalMeshEditor.cs"),
                   os.path.join(editor_dir, "ZExternalMeshEditor.cs"),
                   "ZEngine 菜单：让 Unity 自己序列化 m_Script，一次性挂载"))
-    items.append((os.path.join(BUILD, external_mesh.MANIFEST_NAME),
+    items.append((os.path.join(BUILD, external_mesh.manifest_name_for_style(style_path)),
                   os.path.join(streaming, external_mesh.MANIFEST_NAME),
-                  "锚点清单（三端唯一真源）"))
+                  "锚点清单（三端唯一真源；运行时按固定名 external_mesh.manifest.json 读）"))
     for entry in contract.get("items", []):
         if entry.get("status") != "asset_ready":
             continue
@@ -244,6 +270,8 @@ def main(argv=None) -> int:
     parser.add_argument("--force-scene", action="store_true",
                         help="overwrite the .unity even if Unity already attached the binder")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--style", default="",
+                        help="风格后缀（秋日 `autumn`；星海默认空）")
     args = parser.parse_args(argv)
 
     try:
@@ -257,10 +285,10 @@ def main(argv=None) -> int:
               % spec["target"]["branch"])
         return 1
 
-    manifest_path = os.path.join(BUILD, "board.manifest.json")
-    zbrd_path = os.path.join(BUILD, "board.zbrd")
+    zbrd_path, manifest_path, _style, _visual, _scene = style_paths(args.style)
     if not os.path.isfile(zbrd_path) or not os.path.isfile(manifest_path):
-        print("ERROR: run `python zboard.py --variants` first")
+        print("ERROR: run `python zboard.py --style style-pack%s.json` first"
+              % args.style)
         return 1
     with open(manifest_path, "r", encoding="utf-8") as handle:
         manifest = json.load(handle)
@@ -270,7 +298,7 @@ def main(argv=None) -> int:
         return 1
 
     try:
-        items = plan(spec)
+        items = plan(spec, args.style)
     except (OSError, KeyError, TypeError, zboard.SpecError,
             json.JSONDecodeError) as exc:
         print("ERROR: bad deploy plan: %s" % exc)
@@ -316,6 +344,16 @@ def main(argv=None) -> int:
         if not os.path.isdir(root):
             print("ERROR: target root not found: %s" % root)
             return 1
+
+    # 先校验所有源文件存在，缺失则一次性报清，避免 copy2 半途崩溃。
+    missing_src = [src for src, _dst, _note in items if not os.path.isfile(src)]
+    if missing_src:
+        print("ERROR: %d source files missing, abort before copy:" % len(missing_src))
+        for src in missing_src:
+            print("  MISSING %s" % src)
+        print("（通常是 downstream 产物未生成，先跑 unity_scene.py --visual "
+              "或对应生成命令）")
+        return 1
 
     for src, dst, _note in items:
         if dst in attached and not args.force_scene:

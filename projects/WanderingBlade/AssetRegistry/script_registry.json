@@ -1,0 +1,13 @@
+{
+    "version": 1,
+    "entries": [
+        {
+            "guid": "e293ddedcbc55575afe9aecd08192e44",
+            "path": "Scripts/BladeDirector.ts",
+            "class": "BladeDirector",
+            "mtime": -5004776870316567116,
+            "content_hash": "aa8529ab45b825f1",
+            "compiled": "Intermediate/Scripts/BladeDirector.js"
+        }
+    ]
+}

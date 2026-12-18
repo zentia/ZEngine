@@ -1,0 +1,223 @@
+// =====================================================================
+// Write-fault-injection smoke test.
+// ---------------------------------------------------------------------
+// Covers the SERIALIZATION ERROR PATHS -- the ones that never run in a
+// normal build because they need a full disk, a revoked handle or a
+// read-only directory. `WriteFaultInjection` makes each of them happen
+// on demand, and this test asserts two things per case:
+//
+//   1. the failure is REPORTED (returns false -- a truncated file must
+//      never come back as a successful write), and
+//   2. the REASON is the right one (a bare `false` is not actionable).
+//
+// Cases:
+//   F1 no-writer        SerializedFile::FinishWriting with no writer
+//                       attached.
+//   F2 open             InitWriteFile fails -> the caller must not
+//                       proceed, and the recorded reason must say so.
+//   F3 block-write      a cache block write-back fails.
+//   F4 direct-cache     DirectWrite's pending cache block fails.
+//   F5 direct-data      DirectWrite's straight-through payload fails.
+//   F6 flush            the final block flush fails.
+//   F7 close            the file will not close.
+//
+// Build: opt in with -DZENGINE_BUILD_WRITE_FAULT_SMOKE_TEST=ON.
+// Default OFF. Exit codes: 0 = all passed, 1 = failure, 77 =
+// environmental (system bring-up / scratch dir) failure.
+// =====================================================================
+
+#include "RegisterRuntime.h"
+
+#include "Runtime/Core/Base/SystemRegistry.h"
+#include "Runtime/Core/Memory/MemoryManager.h"
+#include "Runtime/Core/Serialize/SerializationCaching/FileCacherWrite.h"
+#include "Runtime/Core/Serialize/SerializationCaching/WriteFaultInjection.h"
+#include "Runtime/Core/Serialize/SerializedFile.h"
+
+#include <atomic>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace
+{
+    std::atomic<int> g_failures {0};
+    std::atomic<int> g_passes {0};
+
+    void reportOK(const char* tag)
+    {
+        std::fprintf(stderr, "[ OK ] %s\n", tag);
+        g_passes.fetch_add(1, std::memory_order_relaxed);
+    }
+    void reportFail(const char* tag, const char* detail)
+    {
+        std::fprintf(stderr, "[FAIL] %s: %s\n", tag, detail);
+        g_failures.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    constexpr size_t kCacheSize = 4096;
+
+    std::filesystem::path scratchFile(const char* tag)
+    {
+        return std::filesystem::temp_directory_path() / ("zengine_write_fault_" + std::string(tag) + ".bin");
+    }
+
+    // ---- the hook under test --------------------------------------------
+    // Armed with ONE point at a time; anything else behaves normally, so a case
+    // cannot accidentally fail for the wrong reason.
+    std::atomic<bool> g_armed {false};
+    std::atomic<int> g_point {0};
+
+    bool faultHook(WriteFaultInjection::Point point, const std::filesystem::path&)
+    {
+        return g_armed.load(std::memory_order_relaxed) &&
+               static_cast<int>(point) == g_point.load(std::memory_order_relaxed);
+    }
+
+    void armPoint(WriteFaultInjection::Point point)
+    {
+        g_point.store(static_cast<int>(point), std::memory_order_relaxed);
+        g_armed.store(true, std::memory_order_relaxed);
+    }
+    void disarm()
+    {
+        g_armed.store(false, std::memory_order_relaxed);
+    }
+
+    struct Outcome
+    {
+        bool ok {false};
+        std::string error;
+    };
+
+    /// Drives one write to completion with `point` failing, and returns what the
+    /// caller would see. `direct` routes the payload through DirectWrite instead
+    /// of the cache -- that path is the one that used to swallow failures.
+    Outcome runWrite(const std::filesystem::path& path, WriteFaultInjection::Point point, bool direct)
+    {
+        armPoint(point);
+
+        Outcome out;
+        std::vector<uint8_t> payload(kCacheSize * 3, 0x5A);
+
+        FileCacherWrite cacher;
+        if (!cacher.InitWriteFile(path, kCacheSize))
+        {
+            // Mirrors the production path: AssetManager::WriteFile returns here
+            // with its own message. Ask the cacher anyway -- the reason it
+            // recorded must agree with what the caller reported.
+            std::string reason;
+            cacher.CompleteWriting(0, &reason);
+            out.ok = false;
+            out.error = reason;
+            return out;
+        }
+
+        uint8_t* start = nullptr;
+        uint8_t* end = nullptr;
+        cacher.LockCacheBlock(0, &start, &end);
+
+        if (direct)
+        {
+            // 3 blocks: 2 go straight through, the cacher accounts for the third.
+            cacher.DirectWrite(payload.data(), kCacheSize * 2);
+            out.ok = cacher.CompleteWriting(kCacheSize * 3, &out.error);
+        }
+        else
+        {
+            cacher.LockCacheBlock(1, &start, &end);
+            out.ok = cacher.CompleteWriting(kCacheSize, &out.error);
+        }
+        return out;
+    }
+
+    void expect(const char* tag, const Outcome& out, const char* expected_reason)
+    {
+        if (out.ok)
+        {
+            reportFail(tag, "failure was not reported (returned true)");
+            return;
+        }
+        if (out.error != expected_reason)
+        {
+            static char detail[256];
+            std::snprintf(detail, sizeof(detail), "reason \"%s\", expected \"%s\"", out.error.c_str(),
+                          expected_reason);
+            reportFail(tag, detail);
+            return;
+        }
+        reportOK(tag);
+    }
+
+    void scenario(const char* tag,
+                  const char* file_tag,
+                  WriteFaultInjection::Point point,
+                  bool direct,
+                  const char* expected_reason)
+    {
+        const std::filesystem::path path = scratchFile(file_tag);
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+
+        const Outcome out = runWrite(path, point, direct);
+        expect(tag, out, expected_reason);
+
+        disarm();
+        std::filesystem::remove(path, ec);
+    }
+
+    // ---- F1: a SerializedFile that was never opened for writing ----------
+    void scenario_F1_no_writer()
+    {
+        SerializedFile* file = MemoryManager::CreateObject<SerializedFile>();
+        FileSize offset {};
+        std::string reason;
+
+        const bool ok = file->FinishWriting(&offset, &reason);
+        MemoryManager::DestroyObject(file);
+
+        Outcome out;
+        out.ok = ok;
+        out.error = reason;
+        expect("F1 no-writer-attached", out, "no writer is attached to the file");
+    }
+}  // namespace
+
+int main()
+{
+    std::fprintf(stderr,
+                 "ZEngine serialization write-fault smoke test\n"
+                 "===========================================\n");
+    std::fflush(stderr);
+
+    RegisterCore();
+    if (!SystemRegistry::GetInstance().InitializeAll(false))
+    {
+        std::fprintf(stderr, "FATAL: SystemRegistry::InitializeAll(false) failed.\n");
+        return 77;
+    }
+
+    WriteFaultInjection::SetHook(&faultHook);
+
+    scenario_F1_no_writer();
+    scenario("F2 open-fails", "open", WriteFaultInjection::Point::Open, /*direct=*/false,
+             "could not open the file for writing");
+    scenario("F3 block-write-fails", "block", WriteFaultInjection::Point::BlockWrite, /*direct=*/false,
+             "a data block could not be written to disk");
+    scenario("F4 direct-cache-block-fails", "dircache", WriteFaultInjection::Point::DirectWriteCache,
+             /*direct=*/true, "the pending cache block could not be written to disk");
+    scenario("F5 direct-data-fails", "dirdata", WriteFaultInjection::Point::DirectWriteData, /*direct=*/true,
+             "a direct-write block could not be written to disk");
+    scenario("F6 flush-fails", "flush", WriteFaultInjection::Point::Flush, /*direct=*/false,
+             "the last cache block could not be flushed to disk");
+    scenario("F7 close-fails", "close", WriteFaultInjection::Point::Close, /*direct=*/false,
+             "the file could not be closed");
+
+    WriteFaultInjection::SetHook(nullptr);
+
+    const int passes = g_passes.load(std::memory_order_relaxed);
+    const int failures = g_failures.load(std::memory_order_relaxed);
+    std::fprintf(stderr, "----\nResult: %d passed, %d failed.\n", passes, failures);
+    return failures == 0 ? 0 : 1;
+}

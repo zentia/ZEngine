@@ -1,6 +1,7 @@
 #include "ShaderCompiler.h"
 
 #include "Runtime/Core/Base/Macro.h"
+#include "Runtime/Core/Base/TemporaryDirectory.h"
 #include "Runtime/Core/Log/LogSystem.h"
 
 #include <algorithm>
@@ -346,7 +347,14 @@ namespace
 
     std::filesystem::path makeTemporaryShaderPath(const std::string& shader_name, ShaderStage stage)
     {
-        std::filesystem::path base_dir = std::filesystem::temp_directory_path();
+        // Never use the throwing temp_directory_path() overload: on Android/OHOS an
+        // invalid TMPDIR (observed: " /tmp") turns into an uncaught filesystem_error.
+        std::filesystem::path base_dir = ZTemp::GetWritableTempDirectory();
+        if (base_dir.empty())
+        {
+            LOG_WARNING(ZShader, "ShaderCompiler: no writable temp directory (TMPDIR may be invalid); glslang temp source disabled");
+            return {};
+        }
         if (!shader_name.empty())
         {
             std::filesystem::path shader_path(shader_name);

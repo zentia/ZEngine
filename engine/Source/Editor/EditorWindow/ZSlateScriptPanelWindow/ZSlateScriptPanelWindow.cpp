@@ -1,30 +1,39 @@
 #include "ZSlateScriptPanelWindow.h"
+#include "ScriptWindowContent.h"
 
 #include "Editor/EditorLayout/EditorLayoutWindowIds.h"
 #include "Editor/Scripting/EditorScriptHooks.h"
 #include "Editor/Scripting/EditorScriptPanelModel.h"
+#include "Editor/Scripting/EditorScriptWindowRegistry.h"
 #include "Editor/ZSlate/Backend/EditorSlateHost.h"
 #include "Editor/ZSlate/Backend/ZSlateEditorOverlay.h"
-#include "ZSlate/Widgets/Input/SButton.h"
-#include "ZSlate/Widgets/Layout/SBoxPanel.h"
-#include "ZSlate/Widgets/Text/STextBlock.h"
 
 #include <string>
 
 using namespace ZSlate;
+using ZSlateScriptWindowContent::ButtonAction;
+using ZSlateScriptWindowContent::Snapshot;
 
 namespace
 {
-    const ZSlate::UIColor kTextColor(0.86f, 0.88f, 0.92f, 1.0f);
-    const ZSlate::UIColor kDimColor(0.55f, 0.57f, 0.62f, 1.0f);
-
-    std::shared_ptr<STextBlock> MakeText(const std::string& text, float size, const ZSlate::UIColor& color)
+    /// Re-resolve the handler by label at click time. A re-push between layout
+    /// and click may have replaced the callback; resolving by name is the same
+    /// robustness argument EditorScriptHooks uses across script reloads.
+    EditorScriptHooks::Callback FindCallback(const std::string& window_key, const std::string& label)
     {
-        auto block = std::make_shared<STextBlock>();
-        block->Text = text;
-        block->FontSize = size;
-        block->Color = color;
-        return block;
+        if (!window_key.empty())
+        {
+            if (const EditorScriptWindowRegistry::Button* button =
+                    EditorScriptWindowRegistry::FindButton(window_key, label))
+                return button->callback;
+            return {};
+        }
+        for (const EditorScriptPanelModel::Button& button : EditorScriptPanelModel::GetButtons())
+        {
+            if (button.label == label)
+                return button.callback;
+        }
+        return {};
     }
 }  // namespace
 
@@ -33,49 +42,36 @@ ZSlateScriptPanelWindow::ZSlateScriptPanelWindow(EditorUI* editor_ui)
 {
 }
 
+ZSlateScriptPanelWindow::ZSlateScriptPanelWindow(EditorUI* editor_ui, const char* content_key)
+    : EditorWindow(editor_ui, content_key), m_ContentKey(content_key ? content_key : "")
+{
+}
+
 void ZSlateScriptPanelWindow::RebuildContent(float scale)
 {
-    m_Root = std::make_shared<SVerticalBox>();
-
-    const std::vector<std::string>& lines = EditorScriptPanelModel::GetLines();
-    const std::vector<EditorScriptPanelModel::Button>& buttons = EditorScriptPanelModel::GetButtons();
-
-    if (lines.empty() && buttons.empty())
+    Snapshot snapshot;
+    if (m_ContentKey.empty())
     {
-        // Says what to do rather than just being blank: an empty panel is
-        // otherwise indistinguishable from a broken one.
-        m_Root->AddSlot(MakeText("Nothing pushed yet. An editor script fills this with "
-                                 "EditorScriptPanel.SetLines([...]).",
-                                 13.0f * scale, kDimColor))
-            .AutoSize()
-            .SetPadding(ZSlate::FMargin(8.0f * scale, 8.0f * scale));
-        return;
+        const std::vector<std::string>& lines = EditorScriptPanelModel::GetLines();
+        snapshot.lines = lines;
+        for (const EditorScriptPanelModel::Button& button : EditorScriptPanelModel::GetButtons())
+            snapshot.button_labels.push_back(button.label);
+    }
+    else
+    {
+        snapshot.lines = EditorScriptWindowRegistry::GetLines(m_ContentKey);
+        for (const EditorScriptWindowRegistry::Button& button :
+             EditorScriptWindowRegistry::GetButtons(m_ContentKey))
+            snapshot.button_labels.push_back(button.label);
     }
 
-    for (const std::string& line : lines)
-    {
-        m_Root->AddSlot(MakeText(line, 14.0f * scale, kTextColor))
-            .AutoSize()
-            .SetPadding(ZSlate::FMargin(8.0f * scale, 2.0f * scale, 8.0f * scale, 2.0f * scale));
-    }
-
-    if (!buttons.empty())
-    {
-        auto row = std::make_shared<SHorizontalBox>();
-        for (const EditorScriptPanelModel::Button& button : buttons)
-        {
-            auto widget = std::make_shared<SButton>();
-            widget->Padding = ZSlate::FMargin(10.0f * scale, 4.0f * scale);
-            widget->SetContent(MakeText(button.label, 14.0f * scale, kTextColor));
-            // Capture the names, not the model entry: the model can be rebuilt
-            // by a re-push between laying this row out and clicking it, and
-            // Invoke() re-resolves module/function by name anyway.
-            const EditorScriptHooks::Callback callback = button.callback;
-            widget->OnClicked = [callback]() { EditorScriptHooks::Invoke(callback); };
-            row->AddSlot(widget).AutoSize().SetPadding(ZSlate::FMargin(0.0f, 0.0f, 6.0f * scale, 0.0f));
-        }
-        m_Root->AddSlot(row).AutoSize().SetPadding(ZSlate::FMargin(8.0f * scale, 8.0f * scale));
-    }
+    const std::string key = m_ContentKey;
+    ButtonAction action = [key](const std::string& label) {
+        const EditorScriptHooks::Callback callback = FindCallback(key, label);
+        if (callback.IsValid())
+            EditorScriptHooks::Invoke(callback);
+    };
+    m_Root = ZSlateScriptWindowContent::Build(snapshot, scale, action);
 }
 
 void ZSlateScriptPanelWindow::OnGUI()
@@ -84,7 +80,9 @@ void ZSlateScriptPanelWindow::OnGUI()
     if (ui_scale < 0.5f)
         ui_scale = 1.0f;
 
-    const uint64_t revision = EditorScriptPanelModel::GetRevision();
+    const uint64_t revision = m_ContentKey.empty()
+                                  ? EditorScriptPanelModel::GetRevision()
+                                  : EditorScriptWindowRegistry::GetRevision(m_ContentKey);
     if (m_Root == nullptr || ui_scale != m_BuiltScale || revision != m_BuiltRevision)
     {
         m_BuiltScale = ui_scale;

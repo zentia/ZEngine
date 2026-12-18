@@ -84,6 +84,7 @@ extern bool g_isEditor;
 extern bool g_isPlaying;
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -286,6 +287,42 @@ namespace
         object_manager->AllocateAndAssignInstanceID(raw);
         return static_cast<T*>(raw);
     }
+    /// 与 UnityParitySmokeTest.cpp 的 EnsureWritableTempDir 同理：Low IL 进程写不了
+    /// 系统 %TEMP%（Medium IL 标签），下面的临时工程必须落到真能写的目录，否则
+    /// stage 阶段就 FATAL + rc=77。见 doc/MUTATION_HARNESS_BASELINE.md。
+    void EnsureWritableTempDir(const char* argv0)
+    {
+        namespace fs = std::filesystem;
+        const fs::path temp = fs::temp_directory_path();
+        const fs::path probe = temp / "zengine_smoke_tmp_probe.tmp";
+        {
+            std::ofstream out(probe, std::ios::binary);
+            if (out)
+            {
+                out.close();
+                std::error_code ignored;
+                fs::remove(probe, ignored);
+                return;
+            }
+        }
+
+        std::error_code ec;
+        fs::path fallback = fs::absolute(argv0, ec).parent_path() / "_smoke_tmp";
+        if (ec)
+        {
+            fallback = fs::current_path(ec) / "_smoke_tmp";
+        }
+        fs::create_directories(fallback, ec);
+        const std::string value = fallback.string();
+#if defined(_MSC_VER)
+        _putenv_s("TMP", value.c_str());
+        _putenv_s("TEMP", value.c_str());
+#else
+        setenv("TMPDIR", value.c_str(), 1);
+#endif
+        std::printf("[smoke] system temp is not writable; using %s\n", value.c_str());
+    }
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -293,6 +330,9 @@ int main(int argc, char** argv)
     // 不缓冲：崩在半路时还能看到已经跑到哪一步（stdout 走管道/文件时默认是全缓冲，
     // 崩了就什么都看不到，排查全靠猜）。
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+
+    // 必须赶在 stage 之前：临时工程整个建在 temp_directory_path() 下。
+    EnsureWritableTempDir(argv[0]);
 
     std::string resource_dir = ZENGINE_SCRIPT_COMPONENT_RESOURCE_DIR;
     for (int i = 1; i + 1 < argc; ++i)

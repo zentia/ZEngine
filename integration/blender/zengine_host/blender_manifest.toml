@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+id = "zengine_host"
+version = "0.1.0"
+name = "ZEngine Host - Splat Data Line"
+tagline = "Import ZPLS / community .splat / 3DGS .ply as proxy meshes (Tier C data write-back)"
+maintainer = "ZEngine"
+type = "add-on"
+blender_version_min = "3.6.0"
+license = ["SPDX:MIT"]
+tags = ["Import-Export"]
+
+[permissions]
+files = "Read the .zpls / .splat / .ply file selected by the user in the import dialog"
+
+[build]
+paths_exclude_pattern = ["verify/", "__pycache__/", "*.pyc"]

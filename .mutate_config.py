@@ -135,6 +135,28 @@ def regen_dts():
     return True
 
 
+# 基线（干净源码）下三份 d.ts 的字节。regen_dts() 会拿【变异后】的 exe 刷 d.ts，
+# 而后续 NEED_DTS=False 的变异体不刷新 ⇒ 存活的变异体会被恒红的脚本门禁伪装成
+# caught（见 doc/MUTATION_HARNESS_BASELINE.md §5）。不能用"重跑生成器"还原：
+# 那个 exe 是用变异后头文件编出来的，越刷越脏，只能逐字节写回。
+DTS_CLEAN = {}
+
+
+def snapshot_dts_clean():
+    DTS_CLEAN.clear()
+    for rel in DTS_PATHS:
+        with open(os.path.join(ROOT, rel), "rb") as f:
+            DTS_CLEAN[rel] = f.read()
+
+
+def restore_dts_clean():
+    for rel, data in DTS_CLEAN.items():
+        p = os.path.join(ROOT, rel)
+        with open(p, "wb") as f:
+            f.write(data)
+        os.utime(p, None)
+
+
 def mutate(path, old, new):
     with io.open(path, "r", encoding="utf-8") as f:
         text = f.read()
@@ -253,6 +275,9 @@ def build(refresh_dts=True, targets=None):
 
 
 def build_and_run():
+    # 每个变异体开始前把 d.ts 写回干净基线（上一轮 regen_dts() 用的是变异后的
+    # exe，不还原会让后续变异体恒红 ⇒ 存活的变异体被伪装成 caught）。
+    restore_dts_clean()
     # 只有可能改动脚本发布面（prelude / Converter / ZENUM）的变异体才需要那两个
     # 脚本 exe —— 它们要 link 一遍 ZRuntime，而后端/组件的变异体用
     # UnityParitySmokeTest 一个就能判。
@@ -516,6 +541,11 @@ def main():
         if b is None or b.returncode != 0:
             print("! baseline build FAILED -- results below are not trustworthy")
         print()
+
+        # 基线 build 刚刷出与干净源码一致的 d.ts，记下字节。每个变异体的
+        # build_and_run() 开头会写回，避免存活变异体被恒红的脚本门禁伪装成
+        # caught。见 doc/MUTATION_HARNESS_BASELINE.md §5。
+        snapshot_dts_clean()
 
         for entry in MUTATIONS:
             end_marker = None

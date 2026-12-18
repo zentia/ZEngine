@@ -1041,6 +1041,16 @@ list(REMOVE_ITEM SOURCE_FILES
      "${CMAKE_CURRENT_SOURCE_DIR}/UMG/Test/UMGAnchorSmokeTest.cpp")
 list(REMOVE_ITEM REGULAR_SOURCE_FILES
      "${CMAKE_CURRENT_SOURCE_DIR}/UMG/Test/UMGAnchorSmokeTest.cpp")
+# UMG widget data-binding smoke test 的 main carve-out（同理由）。它验证 UMG
+# 语义层数据绑定链路（M0 立项冒烟）: UButton 命名事件 -> registry -> game
+# handler、UTextBlock::SetText 同步、UScrollBox 布局与滚动钳制、UProgressBar
+# 值同步、属性 bag round-trip。链接 ZRuntime（GetUMGEventRegistry 单例与
+# ZSlate 库都在 ZRuntime），无窗口 headless。Only built when
+# ZENGINE_BUILD_UMG_WIDGET_BINDING_SMOKE_TEST=ON (see UMG/Test/CMakeLists.txt).
+list(REMOVE_ITEM SOURCE_FILES
+     "${CMAKE_CURRENT_SOURCE_DIR}/UMG/Test/UMGWidgetBindingSmokeTest.cpp")
+list(REMOVE_ITEM REGULAR_SOURCE_FILES
+     "${CMAKE_CURRENT_SOURCE_DIR}/UMG/Test/UMGWidgetBindingSmokeTest.cpp")
 # 分配器配对冒烟测试的 main carve-out（同理由）。Only built when
 # ZENGINE_BUILD_MEMORY_PAIRING_SMOKE_TEST=ON (see Core/Memory/Test/CMakeLists.txt).
 list(REMOVE_ITEM SOURCE_FILES
@@ -1235,6 +1245,16 @@ foreach(_sl_test IN ITEMS
     list(REMOVE_ITEM REGULAR_SOURCE_FILES
          "${CMAKE_CURRENT_SOURCE_DIR}/Function/ShaderLab/Test/${_sl_test}.cpp")
 endforeach()
+# ZHost ABI v0.1 契约 smoke test（doc/plugin/ZHOST_ABI_SPEC.md §10 A1/A2）。
+# 自带 main()，独立 exe；GLOB_RECURSE 会扫到 Host/Test/ 下的 .cpp，必须同时
+# 从 SOURCE_FILES 与 REGULAR_SOURCE_FILES 剔除，否则 /WHOLEARCHIVE 链接
+# ZRuntime 的消费 exe 会 LNK2005。注意 ZHostPlugin.cpp 是**库代码**，故意
+# 留在这两个列表里 —— 它要编进 ZRuntime 和 ZRuntimeShared 才能导出 ZHost_*
+# 符号给外部宿主。
+list(REMOVE_ITEM SOURCE_FILES
+     "${CMAKE_CURRENT_SOURCE_DIR}/Host/Test/ZHostAbiSmokeTest.cpp")
+list(REMOVE_ITEM REGULAR_SOURCE_FILES
+     "${CMAKE_CURRENT_SOURCE_DIR}/Host/Test/ZHostAbiSmokeTest.cpp")
 
 # UGUI control layer retired (P4). The shared GPU render layer + Font/UITypes/
 # WindowUI moved to Runtime/UI/ and are now picked up by the main GLOB_RECURSE
@@ -1621,6 +1641,15 @@ function(configure_runtime_library target)
         endif()
     endif()
     target_link_libraries(${target} PRIVATE tinyobjloader stb tweeny)
+    # Public NVIDIA Streamline SDK 2.14.16 (DLSS 4.5: SR / RR / DLAA / FG).
+    # Best effort: only linked when the SDK tree is present on Windows.
+    set(_ZENGINE_SL_SDK "${Z_ROOT_DIR}/external/streamline/SDK")
+    if(WIN32 AND EXISTS "${_ZENGINE_SL_SDK}/include/sl.h")
+        target_include_directories(${target} PRIVATE "${_ZENGINE_SL_SDK}/include")
+        target_link_libraries(${target} PRIVATE "${_ZENGINE_SL_SDK}/lib/x64/sl.interposer.lib")
+        target_compile_definitions(${target} PRIVATE ZENGINE_HAS_STREAMLINE=1)
+        message(STATUS "Runtime: Streamline SDK 2.14.16 linked (DLSS 4.5 integration enabled)")
+    endif()
     # ZRuntime is ImGui-free: the 2D UI renders through native ZSlate (BatchedUIRenderer +
     # ZFontAtlas, which vendors its own stb_truetype). ImGui now links only into the
     # standalone dev tools (ZLauncher, ZProfiler) via their own target_link_libraries.
@@ -2389,6 +2418,11 @@ add_subdirectory(Function/Console/Test)
 # glob above and built only when ZENGINE_BUILD_ENHANCED_INPUT_DELTA_SMOKE_TEST
 # =ON. Header-only (ComputeFrameDelta + TriggerHold), pure CPU, headless.
 add_subdirectory(Function/Input/Test)
+# ZHost ABI v0.1 契约骨架（doc/plugin/ZHOST_ABI_SPEC.md §10 A1/A2）。
+# 仅在 ZENGINE_BUILD_HOST_ABI_SMOKE_TEST=ON 时产生 target：独立 exe +
+# Python ctypes 宿主探针 DLL。两者都只编译 ZHostPlugin.cpp、不链接 ZRuntime，
+# 这是 A2「ZPluginLoad 路径无引擎副作用」的链接期证据。
+add_subdirectory(Host/Test)
 # Linux X11 window-layer smoke test. Own main(); carved out of the ZRuntime glob
 # above and built only when ZENGINE_BUILD_LINUX_X11_WINDOW_SMOKE_TEST=ON. Links
 # ZRuntime to instantiate LinuxApplication (X11 + XRandR multi-monitor); runs

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>装饰资产图生 3D · 美术提交</title>
+<style>
+  :root {
+    --bg: #f5f4ef; --surface: #ffffff; --border: #d3d1c7; --text: #2c2c2a;
+    --muted: #5f5e5a; --accent: #185fa5; --accent-bg: #e6f1fb;
+    --ok: #1a7f37; --ok-bg: #e6f6ea;
+    --run: #854f0b; --run-bg: #faeeda;
+    --err: #a32d2d; --err-bg: #fcebeb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 28px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
+  fieldset { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 16px; margin: 0 0 16px; }
+  legend { font-size: 13px; font-weight: 600; padding: 0 8px; color: var(--accent); }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 3px; }
+  label b { color: var(--text); font-weight: 500; }
+  input[type=text], input[type=number], select, textarea {
+    width: 100%; padding: 7px 9px; font-size: 13px; border: 1px solid var(--border);
+    border-radius: 6px; background: #fff; color: var(--text); font-family: inherit;
+  }
+  input[type=number] { width: 160px; }
+  textarea { min-height: 56px; resize: vertical; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 180px; }
+  .btn { display: inline-block; padding: 9px 20px; font-size: 14px; border-radius: 6px; border: 1px solid var(--border); background: #fff; color: var(--text); cursor: pointer; margin-right: 8px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  /* 棋盘俯视 zone 选择器 */
+  .board-map { position: relative; width: 300px; height: 300px; margin: 8px auto 0; background: #efe9da; border: 1px solid var(--border); border-radius: 8px; }
+  .board-map .grid { position: absolute; inset: 10%; border: 1px dashed #c9bfa6; }
+  .zone { position: absolute; border: 1px solid #b9a87e; background: #e8dfc8; border-radius: 4px; cursor: pointer; font-size: 11px; color: #7a6f55; text-align: center; padding-top: 6px; transition: all .12s; }
+  .zone:hover { background: #dcd0b4; }
+  .zone.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .zone.reserved { background: #eee; color: #aaa; cursor: not-allowed; border-style: dotted; }
+  .board-map .corner_nw { left: 2%; top: 2%; width: 28%; height: 28%; }
+  .board-map .corner_ne { right: 2%; top: 2%; width: 28%; height: 28%; }
+  .board-map .corner_sw { left: 2%; bottom: 2%; width: 28%; height: 28%; }
+  .board-map .corner_se { right: 2%; bottom: 2%; width: 28%; height: 28%; }
+  .board-map .edge_n { left: 32%; top: 2%; width: 36%; height: 12%; }
+  .board-map .edge_s { left: 32%; bottom: 2%; width: 36%; height: 12%; }
+  .board-map .edge_w { left: 2%; top: 32%; width: 12%; height: 36%; }
+  .board-map .edge_e { right: 2%; top: 32%; width: 12%; height: 36%; }
+
+  /* 状态灯 */
+  .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .status-dot.queued { background: #c9c4b5; }
+  .status-dot.designing, .status-dot.generating, .status-dot.importing { background: #e8a33d; animation: pulse 1.2s infinite; }
+  .status-dot.asset_ready { background: var(--ok); }
+  .status-dot.failed { background: var(--err); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+  .req-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin: 6px 0; flex-wrap: wrap; }
+  .req-item .name { font-weight: 600; min-width: 140px; }
+  .req-item .desc { color: var(--muted); font-size: 12px; flex: 1; min-width: 200px; }
+  .req-item .badge { font-size: 12px; padding: 2px 10px; border-radius: 12px; white-space: nowrap; }
+  .badge.queued { background: #eeece4; color: #6f6c61; }
+  .badge.designing, .badge.generating, .badge.importing { background: var(--run-bg); color: var(--run); }
+  .badge.asset_ready { background: var(--ok-bg); color: var(--ok); }
+  .badge.failed { background: var(--err-bg); color: var(--err); }
+  .req-item .log { width: 100%; font-size: 11px; color: var(--muted); background: #faf9f4; border-radius: 5px; padding: 6px 8px; font-family: ui-monospace, Consolas, monospace; white-space: pre-wrap; max-height: 80px; overflow-y: auto; }
+  .empty { color: var(--muted); font-size: 13px; padding: 16px; text-align: center; border: 1px dashed var(--border); border-radius: 8px; }
+  .toolbar { position: sticky; top: 0; background: var(--bg); padding: 10px 0; border-bottom: 1px solid var(--border); z-index: 5; display: flex; align-items: center; justify-content: space-between; }
+  .toolbar a { font-size: 12px; color: var(--accent); text-decoration: none; }
+  #status { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="toolbar">
+    <h1>装饰资产图生 3D · 美术提交</h1>
+    <a href="./index.html">← 回宣发页</a>
+  </div>
+  <p class="sub">填「要什么、放哪、多高」→ 提交进队列 → Agent 自动生成 3D 资产并接管进棋盘。你不需要懂 JSON / sha256 / 契约。</p>
+
+  <h2>我要一个装饰物</h2>
+  <fieldset>
+    <label><b>资产名</b>（英文 id，唯一，如 <code>rock_ledge</code>）</label>
+    <input type="text" id="asset-id" placeholder="rock_ledge">
+
+    <label><b>一句话描述</b>（Agent 据此生成设计图 + 图生 3D）</label>
+    <textarea id="asset-desc" placeholder="例如：一块隆起的青绿色岩石高台，表面有苔藓和几片红叶，秋日氛围"></textarea>
+
+    <label><b>放到哪个位置</b>（点选棋盘俯视图，灰色虚线是棋手占位不可用）</label>
+    <div class="board-map" id="board-map">
+      <div class="grid"></div>
+      <div class="zone corner_nw" data-zone="corner_nw">左上</div>
+      <div class="zone corner_ne reserved" data-zone="corner_ne">右上·棋手</div>
+      <div class="zone corner_sw reserved" data-zone="corner_sw">左下·棋手</div>
+      <div class="zone corner_se" data-zone="corner_se">右下</div>
+      <div class="zone edge_n" data-zone="edge_n">上边</div>
+      <div class="zone edge_s" data-zone="edge_s">下边</div>
+      <div class="zone edge_w" data-zone="edge_w">左边</div>
+      <div class="zone edge_e" data-zone="edge_e">右边</div>
+    </div>
+    <p class="hint" id="zone-hint">未选择位置</p>
+
+    <div class="row">
+      <div>
+        <label><b>目标高度（米）</b></label>
+        <input type="number" id="asset-height" value="1.0" step="0.1" min="0.1">
+        <p class="hint">生成后资产会被归一到这个高度。</p>
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="toolbar">
+    <button type="button" class="btn primary" id="btn-submit">提交进生成队列</button>
+    <button type="button" class="btn" id="btn-refresh">刷新队列</button>
+    <span id="status"></span>
+  </div>
+
+  <h2>生成队列</h2>
+  <div id="queue"></div>
+</div>
+
+<script src="asset-generate.js"></script>
+</body>
+</html>

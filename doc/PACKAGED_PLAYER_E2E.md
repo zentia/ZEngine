@@ -291,13 +291,98 @@ VS2022 Enterprise 17.14 + MSVC C++ 工作负载。
 push / PR 门继续关着。另外 `smoke_tests.yml`、`smoke_tests_windows_vulkan.yml`、`agentkit*.yml` 仍用
 `windows-latest`，但它们不固定 VS generator，是否受影响需各自实跑确认。
 
+## 第五轮（10:26-10:40）：可见几何进包 + 渲染实体验收
+
+用户明确「CI 不管了」，本轮只收口发布闭环的最后一层可证伪性：此前 20/20 验的是
+「字节来源 + 脚本每帧执行 + 渲染管线出帧」，而 fixture 故意不带几何（旧注释
+`Deliberately no meshes/materials`），`CameraSync ... entities=0 visGame=0 opaqueGame=0`，
+画面里没有东西。
+
+**核实结论：`0 render entities` 不是渲染链 bug，是 fixture 的取舍**（当初为了隔离 #8
+「脚本不 Tick」）。所以本轮是验收强度升级，不是修缺陷，**没有改动任何 C++ 源码**。
+
+### 做法
+
+- `scripts/verify_player_install_e2e.py` 的 `SCENE` 新增 `VisibleCube` GameObject
+  （`MeshFilter` + `MeshRenderer`），引用 `asset/objects/basic/cube.mesh.json` 与
+  `asset/objects/basic/white.material.json`；`write_probe_project()` 从引擎
+  `engine/asset/objects/basic/cube.mesh.json` 复制规范 cube（保证 winding / 顶点布局与
+  导入器一致），材质 JSON 五条贴图路径全空——4c 只收 `.json`，贴图路径在零源资产
+  安装里必然解析不到，会污染可见性证据。
+- 两个文件名是 **load-bearing**：`RenderScene::ShouldTrackVisibilityDebug()` 靠
+  `cube.mesh.json` 子串决定是否打 `buildRenderEntity tracked ...` 与
+  `main camera visibility ...`，`BaseRenderer` 靠 `white.material.json` 打材质调试。
+  这几条日志字符串**已编进现有 `ZRuntimeShared.dll`**，无需为验收改渲染侧 C++。
+- builder 4c 会把项目根下所有 `.json` 按相对路径收进 `shared.zbundle`，无需改 builder；
+  安装目录仍是零源资产（`verify_source_free` 通过）。
+- 新增 8 条断言，从「字节 → 渲染实体 → 视锥可见」逐级钉死：mesh/material 的
+  `FileSystem: ... served from a mounted bundle`、`buildRenderEntity tracked`、非退化
+  bbox（`-0.5..0.5`）、`CameraSync ... entities/visGame/opaqueGame >= 1`、
+  `main camera visibility viewport=Game ... visible=TRUE`、无
+  `buildRenderEntity skipped mesh upload`、无 `render entities exist but none are visible`。
+
+### 实测
+
+`python scripts/verify_player_install_e2e.py --frames 20` → **28/28 全绿**：
+
+```text
+FileSystem: '.../cube.mesh.json'      served from a mounted bundle (8113 bytes)
+FileSystem: '.../white.material.json' served from a mounted bundle (185 bytes)
+buildRenderEntity tracked mesh='asset/objects/basic/cube.mesh.json' go_id=1 part=0
+  instance=1 mesh_cached=FALSE material_cached=FALSE ... bbox_min=(-0.5,-0.5,-0.5)
+  bbox_max=(0.5,0.5,0.5)
+CameraSync n=1 ... entities=1 visGame=1 opaqueGame=1
+main camera visibility viewport=Game instance=1 visible=TRUE
+```
+
+首次心跳 `n=0` 仍是 `0/0/0`（渲染场景尚未 published），从 `n=1` 起稳定 `1/1/1`；
+断言用 `findall` 取任一次稳态命中，不锁死第一帧。
+`mesh_cached` 是**缓存命中标志**，首次 `FALSE` 属正常，不能拿它判断「有没有几何」
+（第一版断言写反过，27/28 后修正为 bbox + 计数）。
+
+### 负向对照（可复现）
+
+新增 `--geometry-mode missing`：scene 仍引用 cube/material，但项目里不写这两个 JSON，
+builder 4c 自然收不到。结果 **20/28**：原有 20 条（installer / #7 / #9 / 脚本 / 退出）
+全绿，8 条几何断言**全部转红**，`CameraSync` 回落到 `0/0/0`、
+`buildRenderEntity skipped mesh upload` 出现，`MUTANT_EXIT=1`。
+这证明新断言确实盯着几何，不是被「渲染管线出帧」带绿。
+
+回归：`verify_packaged_player_e2e.py --frames 10` 仍 **9/9**（17 bundle / 578 asset /
+0 ZPak 错误 / 30 条既有 DX12 debug-layer 错误）。
+
+### 一处构建依赖
+
+`CameraSync` 的 `entities/visGame/opaqueGame` 字段来自 `RenderSystem.cpp` 的**并发会话
+在途改动**（`git status` 显示该文件 M）。`bin/Debug/ZGame.exe`（10:30 重编）已含该
+格式串，`ZRuntime.lib` 有、但各 `ZRuntimeShared.dll` 没有。若该改动被回退，这条断言
+会转红；其余 7 条几何断言只依赖 `ZRuntimeShared.dll` 里既有字符串，不受影响。
+
+### 像素级验收：本轮不做，如实登记
+
+- 全仓没有现成的截屏 / framebuffer readback 控制台命令（搜到的 `glReadPixels` 只在
+  WebGL2 内部、`DX12RenderGraphAbCapture` 是 RenderGraph A/B 调试、
+  `captureFramerate` 是时间控制）。真像素需改渲染侧 C++ 落盘 PNG/raw。
+- `RenderSystem.cpp` / `MainCameraRp1Pass.cpp` 正被并发会话修改，本轮不碰这两个文件。
+- 带几何的 probe 运行有 **9 条 `[E] [ZRender]`**（`CreateComputePipelineState failed
+  HRESULT=0x80004005`、6 条 `closed command list`、`CreateConstantBufferView` 越界、
+  `CreateComputeShader size mismatch`），属既有 DX12 debug-layer 欠账。即便拿到像素，
+  纯色也会混淆「打包链」与「渲染链」两类问题。
+- `DX12RHI initialized with minimal clear/present path` 只是 `DX12RHI::Initialize()`
+  末尾的 RHI 初始化日志，不代表整个管线是清屏路径——同一次运行里有
+  `MainCameraRp1Pass: RP1 is driven by the render graph` 与完整视锥剔除链路。
+  但 **CPU 侧 `visGame=1 / opaqueGame=1` 仍不等于「屏幕上有一个非背景色像素」**，
+  本轮结论只到「包里有几何、渲染场景接纳了它、主相机视锥判定可见」。
+
 ## 剩余边界
 
 - **缺陷 #7 / #9 已修**（第三轮）。剩余的是下面这些，不是发布布局本身的缺口。
-- 带 TS 组件的最小场景**仍没有可见几何**（`0 render entities`，场景本身不含 mesh），验证的是「字节全部来自包 + 脚本每帧执行 + 渲染管线出帧」，不是「画面里有东西」。#7 修好后真实 `1-1.scene` 的 122 次 JSON 读取已全部来自 bundle，但要做像素级画面验收还得给 fixture 加真实几何引用。
+- **可见几何已进包并成为可见渲染实体**（第五轮，28/28）：`entities/visGame/opaqueGame` 由 `0/0/0` 变成 `1/1/1`。但 CPU 侧可见性判定不等于像素：真像素级画面验收仍缺 framebuffer readback，且带几何的 probe 还有 9 条既有 DX12 debug-layer `[E] [ZRender]`；详见「第五轮」。
 - **ZSlate 的按钮渲染与鼠标操作**仍未上机（P26 只验证逻辑入口，见 `doc/PrefabSystem_Design.md` §8）。
 - `AssetRegistry` 本身仍会索引 `Intermediate/` 与 `Build/`（扫描根是项目根）；builder 已过滤，但更彻底的做法是收紧扫描根，避免缓存里持续堆积无效条目。
 - macOS 不构建 ZGame（`AGENTS.md` §2.24 既有缺口）；本闭环目前只在 Windows / DX12 验证。
 - `.zbundle` 的 cook 目前仍只有贴图真正做了平台 cook，其它资产按原字节打包。
 - **exe 脱离源码树已验证**（见「第二轮」）。「全仓没有 ZGame 的 `cmake --install` 规则」是第二 / 三轮的**误判**（当时只 grep 了 `engine/Source/Game/CMakeLists.txt`）；`engine/CMakeLists.txt:618` 一直有规则，只是产出错误布局。第四轮已用 `ZGamePlayer` component 收敛成正式安装产物，脚本默认走真实 install，CPack 也已收敛到同一布局。
 - **上一节把 `30 render entities exist but none are visible` 归为「与打包链无关」是误判**：在真正隔离的安装目录里，材质 / 骨骼 JSON 全部 `open file failed`，根因是 #7，不是单纯的视锥剔除问题。
+- `CameraSync` 计数断言依赖 `RenderSystem.cpp` 的**并发会话未提交改动**；该改动若回退需同步调整脚本，否则会误报（其余 7 条几何断言不受影响）。
+- **CI 线已按用户要求搁置**：不再 dispatch、不追 runner DX12 / WARP、不放开 push / PR 门；workflow 注释里的 20/20 是第四轮数值，本轮未改动 workflow 文件（脚本新增断言会自动生效）。

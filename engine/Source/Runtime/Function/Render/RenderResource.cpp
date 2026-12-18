@@ -549,7 +549,10 @@ GpuPBRMaterial& RenderResource::GetOrCreateMaterial(RHI* rhi,
         auto res = m_Materials.insert(std::make_pair(assetid, std::move(temp)));
         assert(res.second);
 
-        float empty_image[] = {0.5f, 0.5f, 0.5f, 0.5f};
+        // 1x1 fallback textures are uploaded as raw bytes (R8G8B8A8), so the
+        // source must be UNORM bytes, not floats: the old float[4]={0.5,...}
+        // was reinterpreted as 00 00 00 3F -> RGB all zero -> black albedo.
+        uint8_t empty_image[4] = {128, 128, 128, 255};
 
         void* base_color_image_pixels = empty_image;
         uint32_t base_color_image_width = 1;
@@ -700,6 +703,23 @@ GpuPBRMaterial& RenderResource::GetOrCreateMaterial(RHI* rhi,
             {
                 FillMaterialUniformBytes(now_material, entity, static_cast<uint8_t*>(staging_buffer_data));
                 std::memcpy(now_material.uniform_bytes, staging_buffer_data, sizeof(now_material.uniform_bytes));
+                {
+                    static int s_probe = 0;
+                    if (s_probe++ < 8)
+                    {
+                        const float* f = static_cast<const float*>(staging_buffer_data);
+                        uint32_t defaults_nonzero = 0;
+                        for (uint32_t i = 0; i < ZEngine::ShaderLab::k_ShaderPropertyBlobBytes; ++i)
+                            if (now_material.property_defaults.bytes[i] != 0) ++defaults_nonzero;
+                        LOG_INFO(ZRender,
+                                 "Generic MatUBO staging probe: shaderlabLayout={} defaultsNonZero={} "
+                                 "entityBase=({:.3f},{:.3f},{:.3f},{:.3f}) staging=({:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f})",
+                                 now_material.shaderlab_property_layout, defaults_nonzero,
+                                 entity.m_BaseColorFactor.x, entity.m_BaseColorFactor.y,
+                                 entity.m_BaseColorFactor.z, entity.m_BaseColorFactor.w,
+                                 f[0], f[1], f[2], f[3], f[4], f[5], f[6]);
+                    }
+                }
             }
 
             rhi->UnmapMemory(inefficient_staging_buffer_memory);
@@ -716,7 +736,20 @@ GpuPBRMaterial& RenderResource::GetOrCreateMaterial(RHI* rhi,
                                            (void**)&now_material.material_uniform_buffer_allocation);
 
             // use the data from staging buffer
-            rhi->CopyBuffer(inefficient_staging_buffer, now_material.material_uniform_buffer, 0, 0, buffer_size);
+            // DX12: CopyBuffer() only *records* into the current frame's command
+            // list when one exists; material uploads happen outside the frame
+            // loop, so that list gets reset before ever being submitted and the
+            // GPU uniform buffer stays zero (black albedo -> black deferred
+            // lighting). Force the dedicated immediate upload path on DX12.
+            if (rhi->getGraphicsAPI() == GraphicsAPI::DirectX12)
+            {
+                rhi->CopyBufferImmediate(inefficient_staging_buffer,
+                                         now_material.material_uniform_buffer, 0, 0, buffer_size);
+            }
+            else
+            {
+                rhi->CopyBuffer(inefficient_staging_buffer, now_material.material_uniform_buffer, 0, 0, buffer_size);
+            }
 
             // release staging buffer
             rhi->DestroyBuffer(inefficient_staging_buffer);

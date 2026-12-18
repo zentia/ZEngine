@@ -59,6 +59,18 @@ public:
     RHIFramebuffer* getRp2FxaaFramebuffer() const { return m_Rp2FxaaFramebuffer; }
     const std::vector<RHIFramebuffer*>& getRP2Framebuffers() const { return m_SwapchainFramebuffers; }
 
+    // DLSS stage 2: motion-vector target (RGBA16F, RG holds the velocity).
+    RHIRenderPass* getMotionVectorRenderPass() const { return m_MotionVectorRenderPass; }
+    RHIFramebuffer* getMotionVectorFramebuffer() const { return m_MotionVectorFramebuffer; }
+    RHIImage* getMotionVectorImage() const { return m_MotionVectorImage; }
+    RHIImageView* getMotionVectorView() const { return m_MotionVectorView; }
+
+    // DLSS stage 4: UAV-capable scaling output target (same format/size as the
+    // swapchain so the upscaled result can be copied to the backbuffer). A DXGI
+    // backbuffer cannot carry ALLOW_UNORDERED_ACCESS, hence this dedicated image.
+    RHIImage* getDlssOutputImage() const { return m_DlssOutputImage; }
+    RHIImageView* getDlssOutputView() const { return m_DlssOutputView; }
+
     const std::vector<RenderPass::FrameBufferAttachment>& getAttachments() const
     {
         return m_Framebuffer.attachments;
@@ -74,8 +86,17 @@ private:
     void SetupForwardLightingPass();
     void SetupRenderPass2();  // RP2 remains unchanged (HDR/LDR passes).
     void SetupFramebuffers();
+    void SetupMotionVectorPass();
+    void SetupDlssOutputTarget();
     void DestroyAttachments();
     void DestroyFramebuffers();
+
+    RHIRenderPass* m_MotionVectorRenderPass {nullptr};
+    RHIFramebuffer* m_MotionVectorFramebuffer {nullptr};
+    RHIImage* m_MotionVectorImage {nullptr};
+    RHIImageView* m_MotionVectorView {nullptr};
+    RHIImage* m_DlssOutputImage {nullptr};
+    RHIImageView* m_DlssOutputView {nullptr};
 
     RHI* m_Rhi {nullptr};
     bool m_EnableFxaa {false};

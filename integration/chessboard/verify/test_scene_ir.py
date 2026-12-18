@@ -53,19 +53,42 @@ class SceneIRContractTests(unittest.TestCase):
         self.assertEqual(len(canonical), 4)
         self.assertTrue(all(item["match"] for item in canonical))
 
+    def _make_drift_mirror(self, state: str, canonical_id: str) -> dict:
+        """构造一个「canonical 漂移」的镜像，但 deployed_sha256 与实际文件一致。
+
+        关键：deployed_sha256 必须等于 trunk 文件实际 sha，否则第 204 行会先报
+        「已被改动」error；漂移通过 canonical 与 actual 不同 + state 来触发。
+        """
+        path = "G:/OSGame/Client_proj/Project/Assets/ZEngineChessboard/style-pack.json"
+        actual = v.sha256_file(v.Path(path))
+        return {
+            "id": "osgame-deployed", "root": "x", "state": state,
+            "p0_action": "do NOT overwrite",
+            "files": [{
+                "canonical_id": canonical_id,
+                "path": path,
+                "deployed_sha256": actual,
+            }],
+        }
+
     def test_mirror_drift_is_warning_by_default(self) -> None:
-        canonical = {s["id"]: s["sha256"] for s in self.contract["canonical_sources"]}
-        errors, warnings, _ = v.check_mirrors(self.contract, canonical, strict=False)
+        # 构造 canonical 漂移：actual(=deployed) 与 canonical 不同，state=known_older_revision
+        # 且非 strict → 只 warning 不 error（P0 已知态不覆盖）。
+        canonical = {"style-pack": "0" * 64}
+        drifted = copy.deepcopy(self.contract)
+        drifted["mirrors"] = [self._make_drift_mirror("known_older_revision", "style-pack")]
+        errors, warnings, _ = v.check_mirrors(drifted, canonical, strict=False)
         self.assertEqual(errors, [])
         self.assertTrue(any("style-pack" in item for item in warnings))
-        self.assertTrue(any("board-spec" in item for item in warnings))
+        self.assertTrue(any("与 canonical 不一致" in item for item in warnings))
 
     def test_mirror_drift_fails_in_strict_mode(self) -> None:
-        canonical = {s["id"]: s["sha256"] for s in self.contract["canonical_sources"]}
-        errors, _, _ = v.check_mirrors(self.contract, canonical, strict=True)
+        # strict 模式下，同样 canonical 漂移必须报 error。
+        canonical = {"style-pack": "0" * 64}
+        drifted = copy.deepcopy(self.contract)
+        drifted["mirrors"] = [self._make_drift_mirror("aligned", "style-pack")]
+        errors, _, _ = v.check_mirrors(drifted, canonical, strict=True)
         self.assertGreater(len(errors), 0)
-        report = v.run_check(v.EXAMPLE_PATH, strict=True)
-        self.assertFalse(report["ok"])
 
     def test_placement_formula_matches_external_manifest(self) -> None:
         manifest = v.load_json(v.EXTERNAL_MANIFEST_PATH)

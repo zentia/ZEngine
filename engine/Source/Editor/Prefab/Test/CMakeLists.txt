@@ -14,6 +14,54 @@
 # runs the same source against the web build's libZRuntime.a under node.
 # =====================================================================
 
+# =====================================================================
+# ZSlate Inspector Prefab section -- headless UI regression (#6).
+# ---------------------------------------------------------------------
+# Paints the PRODUCT's PrefabOverrideSection.h widget tree into the CPU-only
+# FSlateRecordingRenderer and injects real press/release gestures through
+# SlateInputRouter.  No GPU, window, font file or human is required, so this
+# runs on a build agent.  Default OFF; opt in with:
+#
+#   cmake -S . -B build -DZENGINE_BUILD_ZSLATE_INSPECTOR_TESTS=ON
+#   cmake --build build --target ZSlateInspectorSectionTests --config Debug
+#   ctest --test-dir build -R ZSlateInspectorSectionTests -C Debug --output-on-failure
+#
+# scripts/verify_zslate_inspector_e2e.py drives it plus two source mutations
+# that prove the checks are not a false green.
+# =====================================================================
+option(ZENGINE_BUILD_ZSLATE_INSPECTOR_TESTS
+       "Build the headless ZSlate Prefab Inspector paint + mouse-injection regression"
+       OFF)
+
+if(ZENGINE_BUILD_ZSLATE_INSPECTOR_TESTS AND TARGET ZSlate)
+    add_executable(ZSlateInspectorSectionTests
+        ZSlateInspectorSectionTests.cpp
+    )
+    set_target_properties(ZSlateInspectorSectionTests PROPERTIES
+        CXX_STANDARD 23
+        FOLDER "Engine/Tests"
+    )
+    target_include_directories(ZSlateInspectorSectionTests PRIVATE
+        ${ENGINE_ROOT_DIR}/Source
+        ${THIRD_PARTY_DIR}/puerts/unity/native/EASTL/include
+    )
+    target_compile_definitions(ZSlateInspectorSectionTests PRIVATE EASTL_OPENSOURCE=1)
+    target_link_libraries(ZSlateInspectorSectionTests PRIVATE ZRuntime ZSlate)
+    if(MSVC)
+        target_compile_options(ZSlateInspectorSectionTests PRIVATE /utf-8)
+    endif()
+
+    if(TARGET ZEnginePCH)
+        target_link_libraries(ZSlateInspectorSectionTests PRIVATE ZEnginePCH)
+        target_include_directories(ZSlateInspectorSectionTests PRIVATE ${ENGINE_ROOT_DIR}/Source/CommonPCH)
+        add_dependencies(ZSlateInspectorSectionTests ZEnginePCH)
+        target_precompile_headers(ZSlateInspectorSectionTests REUSE_FROM ZEnginePCH)
+    endif()
+
+    add_test(NAME ZSlateInspectorSectionTests COMMAND ZSlateInspectorSectionTests)
+    message(STATUS "Configured ZSlate Inspector headless UI test: ZSlateInspectorSectionTests")
+endif()
+
 option(ZENGINE_BUILD_PREFAB_E2E_SMOKE_TEST
        "Build the prefab end-to-end (save/instantiate/apply/revert/scene) smoke-test executable"
        OFF)

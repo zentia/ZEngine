@@ -142,6 +142,13 @@ public:
     /// without forcing a virtual call per cell.
     virtual const void* rowDataAt(size_t row_index) const = 0;
 
+    /// Read-only pointer to the row whose key (id field) equals `key`,
+    /// or nullptr if no such row exists. O(1) via the runtime hash index.
+    /// Implemented generically by DataTable<TRow> (see find()); exposed on
+    /// the type-erased base so the script DataTable bridge can look rows up
+    /// by key without knowing TRow.
+    virtual const void* rowDataByKey(const eastl::string& key) const { return nullptr; }
+
     /// Size of one row in bytes (= sizeof(TRow)). Stable across all
     /// instances of the same wrapper class.
     virtual size_t rowSize() const = 0;
@@ -273,6 +280,12 @@ public:
             return nullptr;
         }
         return static_cast<const void*>(&m_Rows[row_index]);
+    }
+
+    const void* rowDataByKey(const eastl::string& key) const override
+    {
+        const TRow* row = find(key);
+        return row != nullptr ? static_cast<const void*>(row) : nullptr;
     }
 
     size_t rowSize() const override { return sizeof(TRow); }

@@ -4,6 +4,14 @@
     ZHeaderTool.py generate --headers-file F --include-root R
                             --out-inc DIR --out-src DIR
                             --manifest M --stamp S [--module NAME] [--dump-ir J]
+    ZHeaderTool.py bindings --header Runtime/Host/ZHostABI.h
+                            --csharp PATH --python PATH [--python PATH ...]
+                            --typescript PATH --gdscript PATH
+                            --mcp PATH --ir PATH [--check]
+
+`bindings` (A6) is a second, narrow front-end for the pure-C ZHost ABI header:
+it parses declarations into a JSON IR and emits checked-in bindings for five
+languages. `--check` re-generates in memory and fails if any file is stale.
 
 `list` runs at CMake configure time and writes the set of annotated headers
 (one absolute path per line) so CMake knows which .gen.cpp files exist.
@@ -275,6 +283,60 @@ def cmd_generate(args) -> int:
     return 0
 
 
+def cmd_bindings(args: argparse.Namespace) -> int:
+    """A6: emit C#/Python/TS/GDScript/MCP bindings from the ZHost C ABI header.
+
+    `--check` is the CI gate: it re-generates into memory and fails if any
+    checked-in binding is stale, without touching the working tree.
+    """
+    from .abi_ir import parse_abi_header
+    from .abi_bindings import generate
+
+    ir = parse_abi_header(args.header)
+    targets = {
+        "csharp": args.csharp,
+        "python": args.python,
+        "typescript": args.typescript,
+        "gdscript": args.gdscript,
+        "mcp": args.mcp,
+        "ir": args.ir,
+    }
+    generated = generate(ir, targets)
+    stale: List[str] = []
+    written = 0
+    for path, content in sorted(generated.items()):
+        try:
+            with open(path, "r", encoding="utf-8", newline="") as f:
+                existing = f.read()
+        except FileNotFoundError:
+            existing = None
+        if existing == content:
+            continue
+        if args.check:
+            stale.append(path)
+            continue
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+        written += 1
+
+    summary = "%d exports, %d structs, %d enums" % (
+        len(ir["functions"]), len(ir["structs"]), len(ir["enums"]))
+    if args.check:
+        if stale:
+            for path in stale:
+                print("ZHeaderTool[bindings]: STALE %s" % path, file=sys.stderr)
+            print("ZHeaderTool[bindings]: regenerate with `ZHeaderTool.py bindings`",
+                  file=sys.stderr)
+            return 1
+        print("ZHeaderTool[bindings]: %d file(s) up to date (%s)" %
+              (len(generated), summary))
+        return 0
+    print("ZHeaderTool[bindings]: %d/%d file(s) written (%s)" %
+          (written, len(generated), summary))
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="ZHeaderTool", description="ZEngine reflection code generator")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -297,6 +359,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_gen.add_argument("--dump-ir", default="")
     p_gen.add_argument("--verbose", action="store_true")
     p_gen.set_defaults(func=cmd_generate)
+
+    p_bind = sub.add_parser(
+        "bindings",
+        help="generate host-language bindings from the ZHost C ABI header (A6)")
+    p_bind.add_argument("--header", required=True,
+                        help="path to engine/Source/Runtime/Host/ZHostABI.h")
+    for flag in ("csharp", "python", "typescript", "gdscript", "mcp", "ir"):
+        p_bind.add_argument("--" + flag, action="append", default=[],
+                            metavar="PATH", help="output path for %s (repeatable)" % flag)
+    p_bind.add_argument("--check", action="store_true",
+                        help="fail if any generated file is stale; do not write")
+    p_bind.set_defaults(func=cmd_bindings)
 
     args = ap.parse_args(argv)
     return args.func(args)

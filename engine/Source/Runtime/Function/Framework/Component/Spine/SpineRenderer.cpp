@@ -50,7 +50,8 @@ namespace
         }
         // 与 MeshRenderer 同口径：相对路径先找引擎根、再找项目 content 根（AssetManager::GetFullPath）
         const std::filesystem::path full = asset_manager->GetFullPath(asset_path);
-        const std::u8string u8 = full.generic_u8string();
+        // C++17 libc++ returns std::string here, C++20 returns std::u8string.
+        const auto u8 = full.generic_u8string();
         return std::string(u8.begin(), u8.end());
     }
 
@@ -76,7 +77,13 @@ namespace
     // "dir/K_Hero_Spine.skel.bytes" → "K_Hero_Spine"
     std::string ObjectNameFromAsset(const std::string& asset)
     {
+#if defined(_WIN32) && defined(__cpp_lib_char8_t)
         const std::u8string file = std::filesystem::path(std::u8string(asset.begin(), asset.end())).filename().u8string();
+#else
+        // POSIX path::value_type is char (native UTF-8); libc++'s C++17
+        // <filesystem> has no u8string path constructor.
+        const auto file = std::filesystem::path(asset).filename().generic_u8string();
+#endif
         std::string name(file.begin(), file.end());
         for (const char* suffix : {".zspg", ".skel.bytes", ".skel"})
         {

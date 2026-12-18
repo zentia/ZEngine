@@ -4,7 +4,22 @@
 
 #include <EASTL/vector.h>
 
-#include <coroutine>
+#if defined(__ANDROID__) && !__has_include(<coroutine>)
+    // Android NDK r25c ships libc++ 11, which has no <coroutine>; only the
+    // Coroutines TS header is available. Clang 14 in -std=gnu++2b still looks up
+    // std::coroutine_traits / std::coroutine_handle for coroutine frames, so expose
+    // the TS names in std for this platform only.
+    #include <experimental/coroutine>
+    namespace std
+    {
+        using experimental::coroutine_handle;
+        using experimental::coroutine_traits;
+        using experimental::suspend_always;
+        using experimental::suspend_never;
+    }
+#else
+    #include <coroutine>
+#endif
 #include <cstdint>
 #include <functional>
 #include <variant>

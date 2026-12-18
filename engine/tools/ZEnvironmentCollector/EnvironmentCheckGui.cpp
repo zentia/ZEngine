@@ -892,9 +892,26 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l)
         app->Mouse(static_cast<float>(GET_WHEEL_DELTA_WPARAM(w)) / WHEEL_DELTA); return 0;
     }
     case WM_KEYDOWN:
+    case WM_KEYUP:
     {
-        const EKey key = w == VK_UP ? EKey::Up : w == VK_DOWN ? EKey::Down : w == VK_RETURN ? EKey::Enter
-            : w == VK_ESCAPE ? EKey::Escape : w == VK_SPACE ? EKey::Space : w == VK_TAB ? EKey::Tab : EKey::Unknown;
+        // Widgets read Ctrl/Shift/Alt from SlateInputRouter; the router is a
+        // plain class, not a Win32 message sink, so the host must push the
+        // state in. FSlateStandaloneApp::WndProc does exactly this.
+        if (message == WM_KEYDOWN)
+        {
+            SlateInputRouter::SetModifierState((GetKeyState(VK_CONTROL) & 0x8000) != 0,
+                                               (GetKeyState(VK_SHIFT) & 0x8000) != 0,
+                                               (GetKeyState(VK_MENU) & 0x8000) != 0);
+        }
+        else
+        {
+            return 0;
+        }
+        // The old hand-written mapping only knew six keys. Letter keys come
+        // back as EKey::Unknown, so Ctrl+A/C/V/X never reach the focused
+        // SEditableTextBox::OnKeyDown and copy/paste cannot be triggered at all.
+        const EKey key = Win32::KeyFromVirtualKey(static_cast<unsigned>(w));
+        if (key == EKey::Unknown) return 0;
         if (app->langBox && app->langBox->IsOpen())
         {
             app->langBox->OnKeyDown(key);
@@ -1010,6 +1027,12 @@ int RunEnvironmentCheckGui(int show, int argumentCount, wchar_t** arguments)
             else zengine::envcheck::LogInfo(message);
         });
         SetPlatform(&app.platform);
+        // This GUI keeps its own WindowProc instead of FSlateStandaloneApp, so
+        // none of FSlateStandaloneApp's service installs run automatically.
+        // Without the clipboard bridge GSlateGetClipboard/GSlateSetClipboard stay
+        // null and SEditableTextBox::PasteText/CopySelection return immediately:
+        // the "when it happened" and "game directory" boxes cannot copy/paste.
+        Win32::InstallClipboardBridge();
         if (!app.InitFonts())
         {
             zengine::envcheck::LogError("Required system fonts unavailable");

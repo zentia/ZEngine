@@ -1,4 +1,5 @@
 #include "ZSlateInspectorWindow.h"
+#include "PrefabOverrideSection.h"  // shared prefab button tree (product + headless test)
 
 #include "Editor/EditorLayout/EditorLayoutWindowIds.h"
 #include "Editor/EditorUI/EditorEulerHint.h"
@@ -95,20 +96,18 @@ using ZSlateInspectorDetail::FieldKind;
 
 namespace
 {
-    const ZSlate::UIColor kLabelColor(0.74f, 0.78f, 0.84f, 1.0f);
+    // Palette lives in PrefabOverrideSection.h so the headless UI test sees
+    // the same colours the product uses; these aliases keep the rest of this
+    // TU unchanged.
+    const ZSlate::UIColor kLabelColor = ZSlateInspectorPrefab::kLabelColor;
     const ZSlate::UIColor kHeaderColor(0.92f, 0.93f, 0.97f, 1.0f);
     const ZSlate::UIColor kComponentHeaderColor(0.62f, 0.78f, 0.96f, 1.0f);
-    const ZSlate::UIColor kValueColor(0.85f, 0.87f, 0.92f, 1.0f);
-    const ZSlate::UIColor kDimColor(0.50f, 0.52f, 0.58f, 1.0f);
+    const ZSlate::UIColor kValueColor = ZSlateInspectorPrefab::kValueColor;
+    const ZSlate::UIColor kDimColor = ZSlateInspectorPrefab::kDimColor;
 
     std::shared_ptr<STextBlock> MakeText(const char* text, float font_size, const ZSlate::UIColor& color)
     {
-        auto t = std::make_shared<STextBlock>();
-        t->Text = text;
-        t->FontSize = font_size;
-        t->Color = color;
-        t->Alignment = ZSlate::TextAnchor::MiddleLeft;
-        return t;
+        return ZSlateInspectorPrefab::MakeText(text, font_size, color);
     }
 
     std::string FormatFloat(float v)
@@ -493,7 +492,7 @@ namespace
     // override; editing it back to the source value removes it. Every field commit
     // below calls RecordPrefabOverridesForUndo() before and SyncPrefabOverride() after
     // the write, so the override list is part of the same undo step as the value.
-    const ZSlate::UIColor kOverrideColor(0.45f, 0.70f, 1.0f, 1.0f);
+    const ZSlate::UIColor kOverrideColor = ZSlateInspectorPrefab::kOverrideColor;
 
     Level* ActiveLevel()
     {
@@ -3316,137 +3315,80 @@ void ZSlateInspectorWindow::BuildForObject(float scale)
     column->AddSlot(name_row).AutoSize().SetPadding(ZSlate::FMargin(0.0f, 0.0f, 0.0f, 12.0f * scale));
 
     // Prefab instance: source, Apply All / Revert All, one row per override.
+    // The widget tree itself lives in PrefabOverrideSection.h: the headless
+    // ZSlateInspectorSectionTests paints and clicks *this same* tree (real
+    // SWidget::Paint + SlateInputRouter mouse injection), so the buttons,
+    // can_apply gating and per-row split are E2E-verified instead of only
+    // -fsyntax-only.  Only the editor ACTIONS are supplied here.
     m_BuiltPrefabSection = false;
     m_BuiltPrefabOverrideCount = 0;
     if (PrefabInstance* instance = SelectedPrefabInstance())
     {
         m_BuiltPrefabSection = true;
-        const std::vector<PrefabOverrideModel::OverrideRow> rows = PrefabOverrideModel::ListOverrides(instance);
-        m_BuiltPrefabOverrideCount = rows.size();
+        ZSlateInspectorPrefab::PrefabOverrideSectionParams params;
+        params.rows = PrefabOverrideModel::ListOverrides(instance);
+        params.scale = scale;
+        m_BuiltPrefabOverrideCount = params.rows.size();
 
-        std::string source_label = "<unsaved prefab>";
         if (Object* source = static_cast<Object*>(instance->GetSourcePrefab()))
         {
             std::filesystem::path source_path;
             int64_t file_id = 0;
             if (AssetManager* am = GET_SYSTEM(AssetManager);
                 am != nullptr && am->TryGetIdentityForInstance(source->GetInstanceID(), source_path, file_id))
-                source_label = source_path.filename().generic_string();
+                params.source_label = source_path.filename().generic_string();
         }
 
-        auto make_button = [scale](const char* text, std::function<void()> on_click) {
-            auto button = std::make_shared<SButton>();
-            button->Padding = ZSlate::FMargin(8.0f * scale, 3.0f * scale);
-            button->SetContent(MakeText(text, 13.0f * scale, kValueColor));
-            button->OnClicked = std::move(on_click);
-            return button;
+        ZSlateInspectorPrefab::PrefabOverrideSectionActions& act = params.actions;
+        act.revert_all = [this]() {
+            PrefabInstance* inst = SelectedPrefabInstance();
+            if (inst == nullptr)
+                return;
+            EditorUndo::ScopedTransaction undo_scope("Revert Prefab Overrides");
+            RecordOverrideTargetsForUndo(inst, nullptr);
+            RecordPrefabOverridesForUndo();
+            RecordPrefabStructureForUndo();  // Revert All also detaches / re-introduces components
+            PrefabUtilityEditor::Revert(inst);
+            m_ForceRebuild = true;
+        };
+        act.apply_all = [this]() {
+            // Apply writes the source prefab file and refreshes the level's other
+            // instances; like Unity, that part is not undoable.
+            if (PrefabInstance* inst = SelectedPrefabInstance())
+                PrefabOverrideModel::ApplyAll(ActiveLevel(), inst);
+            m_ForceRebuild = true;
+        };
+        act.revert_structural_row = [this](const PrefabOverrideModel::OverrideRow& row) {
+            if (PrefabInstance* inst = SelectedPrefabInstance())
+            {
+                // Undoable: the component list, the added / removed lists and the
+                // source map are restored together by one structure record.
+                EditorUndo::ScopedTransaction undo_scope("Revert Prefab Component");
+                RecordPrefabStructureForUndo();
+                PrefabOverrideModel::RevertStructuralRow(inst, row);
+            }
+            m_ForceRebuild = true;
+        };
+        act.revert_field = [this](const PPtr<Object>& target, const eastl::string& path) {
+            PrefabInstance* inst = SelectedPrefabInstance();
+            Object* obj = static_cast<Object*>(target);
+            if (inst == nullptr || obj == nullptr)
+                return;
+            EditorUndo::ScopedTransaction undo_scope("Revert Prefab Override");
+            RecordOverrideTargetsForUndo(inst, obj);
+            RecordPrefabOverridesForUndo();
+            PrefabOverrideModel::RevertField(inst, obj, path);
+            m_ForceRebuild = true;
+        };
+        act.apply_field = [this](const PPtr<Object>& target, const eastl::string& path) {
+            PrefabInstance* inst = SelectedPrefabInstance();
+            Object* obj = static_cast<Object*>(target);
+            if (inst != nullptr && obj != nullptr)
+                PrefabOverrideModel::ApplyField(ActiveLevel(), inst, obj, path);
+            m_ForceRebuild = true;
         };
 
-        auto header = std::make_shared<SHorizontalBox>();
-        header->AddSlot(MakeText(("Prefab  " + source_label).c_str(), 15.0f * scale, kOverrideColor))
-            .Fill(1.0f)
-            .SetVAlign(EVerticalAlignment::Center);
-        header->AddSlot(MakeText((std::to_string(rows.size()) + (rows.size() == 1 ? " override" : " overrides")).c_str(),
-                                 13.0f * scale, kDimColor))
-            .AutoSize()
-            .SetVAlign(EVerticalAlignment::Center)
-            .SetPadding(ZSlate::FMargin(0.0f, 0.0f, 8.0f * scale, 0.0f));
-        if (!rows.empty())
-        {
-            header->AddSlot(make_button("Revert All", [this]() {
-                       PrefabInstance* inst = SelectedPrefabInstance();
-                       if (inst == nullptr)
-                           return;
-                       EditorUndo::ScopedTransaction undo_scope("Revert Prefab Overrides");
-                       RecordOverrideTargetsForUndo(inst, nullptr);
-                       RecordPrefabOverridesForUndo();
-                       RecordPrefabStructureForUndo();  // Revert All also detaches / re-introduces components
-                       PrefabUtilityEditor::Revert(inst);
-                       m_ForceRebuild = true;
-                   }))
-                .AutoSize()
-                .SetPadding(ZSlate::FMargin(0.0f, 0.0f, 6.0f * scale, 0.0f));
-            // Apply writes the source prefab file and refreshes the level's other
-            // instances; like Unity, that part is not undoable. Hidden when nothing
-            // can be applied (a plain prefab whose only overrides are component rows
-            // — it has no structural Apply).
-            const bool any_applicable = std::any_of(rows.begin(), rows.end(),
-                                                    [](const PrefabOverrideModel::OverrideRow& r) { return r.can_apply; });
-            if (any_applicable)
-            {
-                header->AddSlot(make_button("Apply All", [this]() {
-                           if (PrefabInstance* inst = SelectedPrefabInstance())
-                               PrefabOverrideModel::ApplyAll(ActiveLevel(), inst);
-                           m_ForceRebuild = true;
-                       }))
-                    .AutoSize();
-            }
-        }
-        column->AddSlot(header).AutoSize().SetPadding(ZSlate::FMargin(0.0f, 0.0f, 0.0f, 4.0f * scale));
-
-        for (const PrefabOverrideModel::OverrideRow& row : rows)
-        {
-            using Kind = PrefabOverrideModel::OverrideRow::Kind;
-            const PPtr<Object> target = row.target;
-            const eastl::string path = row.property_path;
-            std::string text = row.label.c_str();
-            if (row.kind == Kind::AddedComponent)
-                text += "  (added component)";
-            else if (row.kind == Kind::RemovedComponent)
-                text += "  (removed component)";
-            else
-                text += std::string("  ") + path.c_str();
-
-            auto line = std::make_shared<SHorizontalBox>();
-            line->AddSlot(MakeText(text.c_str(), 13.0f * scale, kLabelColor))
-                .Fill(1.0f)
-                .SetVAlign(EVerticalAlignment::Center)
-                .SetPadding(ZSlate::FMargin(12.0f * scale, 0.0f, 0.0f, 0.0f));
-
-            if (row.kind != Kind::Property)
-            {
-                // Component rows: Revert only per row (Apply All commits them on a
-                // Variant). Revert is undoable via the structure record below.
-                line->AddSlot(make_button("Revert", [this, row]() {
-                         if (PrefabInstance* inst = SelectedPrefabInstance())
-                         {
-                             // Undoable: the component list, the added / removed lists and the
-                             // source map are restored together by one structure record.
-                             EditorUndo::ScopedTransaction undo_scope("Revert Prefab Component");
-                             RecordPrefabStructureForUndo();
-                             PrefabOverrideModel::RevertStructuralRow(inst, row);
-                         }
-                         m_ForceRebuild = true;
-                     }))
-                    .AutoSize();
-                column->AddSlot(line).AutoSize().SetPadding(ZSlate::FMargin(0.0f, 0.0f, 0.0f, 2.0f * scale));
-                continue;
-            }
-
-            line->AddSlot(make_button("Revert", [this, target, path]() {
-                     PrefabInstance* inst = SelectedPrefabInstance();
-                     Object* obj = static_cast<Object*>(target);
-                     if (inst == nullptr || obj == nullptr)
-                         return;
-                     EditorUndo::ScopedTransaction undo_scope("Revert Prefab Override");
-                     RecordOverrideTargetsForUndo(inst, obj);
-                     RecordPrefabOverridesForUndo();
-                     PrefabOverrideModel::RevertField(inst, obj, path);
-                     m_ForceRebuild = true;
-                 }))
-                .AutoSize()
-                .SetPadding(ZSlate::FMargin(0.0f, 0.0f, 6.0f * scale, 0.0f));
-            line->AddSlot(make_button("Apply", [this, target, path]() {
-                     PrefabInstance* inst = SelectedPrefabInstance();
-                     Object* obj = static_cast<Object*>(target);
-                     if (inst != nullptr && obj != nullptr)
-                         PrefabOverrideModel::ApplyField(ActiveLevel(), inst, obj, path);
-                     m_ForceRebuild = true;
-                 }))
-                .AutoSize();
-            column->AddSlot(line).AutoSize().SetPadding(ZSlate::FMargin(0.0f, 0.0f, 0.0f, 2.0f * scale));
-        }
-        column->AddSlot(MakeText("", 6.0f * scale, kDimColor)).AutoSize();
+        ZSlateInspectorPrefab::AppendPrefabOverrideSection(column, params);
     }
 
     column->AddSlot(MakeText("Transform", 16.0f * scale, kComponentHeaderColor))

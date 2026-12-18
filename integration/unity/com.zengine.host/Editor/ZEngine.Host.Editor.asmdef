@@ -1,0 +1,18 @@
+{
+  "name": "ZEngine.Host.Editor",
+  "rootNamespace": "ZEngine.Host.Editor",
+  "references": [
+    "ZEngine.Host.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

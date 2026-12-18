@@ -41,6 +41,9 @@ public:
     void RegisterAllEditorWindow();
     void UnregisterAllEditorWindow();
     void RegisterEditorWindow(const EditorWindowDescriptor& descriptor);
+    /// Destroys the single window whose dock title matches. Used by the
+    /// runtime script-window host when a script unregisters its window.
+    void UnregisterEditorWindow(const char* title);
 
     template<typename T>
     T* GetWindow()

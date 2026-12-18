@@ -6,6 +6,7 @@
 // 和 MainCameraRp1Pass 当年踩的是同一个坑。
 #if defined(_WIN32)
     #include "Runtime/Function/Render/Interface/DX12/DX12RHI.h"
+    #include "Runtime/Function/Render/Interface/DX12/DX12RHIResource.h"
 #endif
 #include "Runtime/Function/Render/Interface/RHI.h"
 #include "Runtime/Function/Render/RenderResource.h"
@@ -480,6 +481,55 @@ void MainCameraRp2Pass::UpdateDescriptorBindings()
     RHIImageView* backup_odd = attachments[_main_camera_pass_backup_buffer_odd].view;
     RHIImageView* post_odd = attachments[_main_camera_pass_post_process_buffer_odd].view;
 
+#if defined(_WIN32)
+    // Diagnostic: let DX12RHI read back an arbitrary RP1 attachment instead of
+    // the swapchain. ZENGINE_CAPTURE_ATTACHMENT=gbuffer_a|backup_odd|...
+    const char* capture_attachment = std::getenv("ZENGINE_CAPTURE_ATTACHMENT");
+    if (capture_attachment == nullptr && std::getenv("ZENGINE_CAPTURE_BACKODD") != nullptr)
+    {
+        capture_attachment = "backup_odd";
+    }
+    if (capture_attachment != nullptr)
+    {
+        int attachment_index = _main_camera_pass_backup_buffer_odd;
+        const std::string name(capture_attachment);
+        if (name == "gbuffer_a") attachment_index = _main_camera_pass_gbuffer_a;
+        else if (name == "gbuffer_b") attachment_index = _main_camera_pass_gbuffer_b;
+        else if (name == "gbuffer_c") attachment_index = _main_camera_pass_gbuffer_c;
+        else if (name == "backup_even") attachment_index = _main_camera_pass_backup_buffer_even;
+        auto* dx12_rhi = dynamic_cast<DX12RHI*>(m_Rhi);
+        if (dx12_rhi != nullptr && m_FbResources != nullptr)
+        {
+            DX12Image* image = nullptr;
+            if (name == "motion_vectors")
+            {
+                image = static_cast<DX12Image*>(m_FbResources->getMotionVectorImage());
+            }
+            else if (name == "dlss_output")
+            {
+                image = static_cast<DX12Image*>(m_FbResources->getDlssOutputImage());
+            }
+            else
+            {
+                image = static_cast<DX12Image*>(m_FbResources->getAttachmentImage(attachment_index));
+            }
+            if (image != nullptr)
+            {
+                dx12_rhi->SetDiagnosticCaptureImage(image);
+                {
+                    static bool s_logged = false;
+                    if (!s_logged)
+                    {
+                        s_logged = true;
+                        LOG_INFO(ZRender, "DX12 capture attachment diagnostic: {} -> {}",
+                                 capture_attachment, (void*)image->getResource());
+                    }
+                }
+            }
+        }
+    }
+#endif
+
     RHIImageView* lut_view =
         m_GlobalRenderResource != nullptr &&
                 m_GlobalRenderResource->m_ColorGradingResource.m_ColorGradingLutTextureImageView != nullptr
@@ -539,7 +589,11 @@ void MainCameraRp2Pass::UpdateDescriptorBindings()
     {
         // Combine UI reads the Color Grading output (backup_even when FXAA disabled,
         // backup_even when FXAA enabled) as the scene color, and the UI layer.
-        RHIImageView* scene_source = m_EnableFxaa ? backup_even : backup_even;
+        // Diagnostic A/B: ZENGINE_BYPASS_COLORGRADING samples RP1's raw
+        // backup_odd instead of ColorGrading's backup_even output.
+        const char* bypass_cg = std::getenv("ZENGINE_BYPASS_COLORGRADING");
+        RHIImageView* scene_source = bypass_cg != nullptr
+            ? backup_odd : (m_EnableFxaa ? backup_even : backup_even);
         RHIDescriptorImageInfo scene {};
         scene.sampler = nearest;
         scene.imageView = scene_source;
@@ -591,6 +645,35 @@ void MainCameraRp2Pass::UpdateAfterFramebufferRecreate()
 
 void MainCameraRp2Pass::DrawColorGrading(RHICommandBuffer* cmd)
 {
+#if defined(_WIN32)
+    // A/B diagnostic: force a real RT -> PIXEL_SHADER_RESOURCE transition on
+    // backup_odd right before ColorGrading samples it.
+    if (std::getenv("ZENGINE_FORCE_PSR_BARRIER") != nullptr)
+    {
+        auto* dx12_rhi = dynamic_cast<DX12RHI*>(m_Rhi);
+        auto* img = m_FbResources != nullptr
+            ? static_cast<DX12Image*>(m_FbResources->getAttachmentImage(_main_camera_pass_backup_buffer_odd))
+            : nullptr;
+        if (dx12_rhi != nullptr && img != nullptr)
+        {
+            const auto tracked_before = img->getState(0);
+            img->setState(0, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            dx12_rhi->TransitionImage(img, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+                                             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            static bool s_logged = false;
+            if (!s_logged)
+            {
+                s_logged = true;
+                LOG_INFO(ZRender, "DX12 PSR A/B: backup_odd trackedStateBefore={} forced RT->PSR barrier",
+                         (int)tracked_before);
+            }
+        }
+    }
+#endif
+    {
+        static int s_cp = 0;
+        if (s_cp++ < 3) LOG_INFO(ZRender, "RP2 DrawColorGrading: entry pipelineOk={}", m_RenderPipelines[_pipeline_color_grading].pipeline != nullptr);
+    }
     if (m_RenderPipelines[_pipeline_color_grading].pipeline == nullptr)
     {
         return;
@@ -648,6 +731,10 @@ void MainCameraRp2Pass::DrawFxaa(RHICommandBuffer* cmd)
 
 void MainCameraRp2Pass::DrawCombineUi(RHICommandBuffer* cmd)
 {
+    {
+        static int s_cp = 0;
+        if (s_cp++ < 3) LOG_INFO(ZRender, "RP2 DrawCombineUi: entry pipelineOk={}", m_RenderPipelines[_pipeline_combine_ui].pipeline != nullptr);
+    }
     if (m_RenderPipelines[_pipeline_combine_ui].pipeline == nullptr)
     {
         return;
@@ -686,10 +773,27 @@ void MainCameraRp2Pass::DrawRP2(uint32_t swapchain_image_index,
     // Default ON (ZENGINE_RG_RP2=0 disables). DrawRP2WithGraph() returns false whenever the
     // graph cannot take over -- most importantly when Compile() is invalid -- and the
     // hand-written chain below then draws the frame exactly as it always has.
+    {
+        static bool s_probe = false;
+        if (!s_probe)
+        {
+            s_probe = true;
+            LOG_INFO(ZRender, "RP2 diagnostic: initialized={} fb={} useGraph={} executor={} graph={} swapIdx={} postUI={}",
+                     m_Initialized, m_FbResources != nullptr, m_UseRenderGraph,
+                     m_RgExecutor != nullptr, m_Rp2Graph != nullptr,
+                     swapchain_image_index, post_ui_callbacks.size());
+        }
+    }
     if (m_UseRenderGraph && DrawRP2WithGraph(swapchain_image_index, post_ui_callbacks))
     {
+        static bool s_graph = false;
+        if (!s_graph) { s_graph = true; LOG_INFO(ZRender, "RP2 diagnostic: GRAPH path drew the frame"); }
         m_LastDrawUsedGraph = true;
         return;
+    }
+    {
+        static bool s_hw = false;
+        if (!s_hw) { s_hw = true; LOG_INFO(ZRender, "RP2 diagnostic: graph declined, HAND-WRITTEN chain active"); }
     }
 
     RHICommandBuffer* cmd = m_Rhi->GetCurrentCommandBuffer();

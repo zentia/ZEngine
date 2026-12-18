@@ -6,6 +6,7 @@
 #include "Runtime/Function/Render/Interface/RHI.h"
 #include "Runtime/Function/Render/RenderPass.h"
 
+#include <cstdlib>
 #include <stdexcept>
 
 bool MainCameraFramebufferResources::Initialize(RHI* rhi, bool enable_fxaa)
@@ -25,6 +26,8 @@ bool MainCameraFramebufferResources::Initialize(RHI* rhi, bool enable_fxaa)
     SetupForwardLightingPass();
     SetupRenderPass2();
     SetupFramebuffers();
+    SetupMotionVectorPass();
+    SetupDlssOutputTarget();
 
     m_Initialized = true;
     m_Extent      = m_Rhi->GetSwapchainInfo().extent;
@@ -70,6 +73,37 @@ void MainCameraFramebufferResources::Shutdown()
         m_Rp2LdrRenderPass = nullptr;
     }
 
+    if (m_MotionVectorFramebuffer != nullptr && m_Rhi != nullptr)
+    {
+        m_Rhi->DestroyFramebuffer(m_MotionVectorFramebuffer);
+        m_MotionVectorFramebuffer = nullptr;
+    }
+    if (m_MotionVectorRenderPass != nullptr && m_Rhi != nullptr)
+    {
+        m_Rhi->DestroyRenderPass(m_MotionVectorRenderPass);
+        m_MotionVectorRenderPass = nullptr;
+    }
+    if (m_MotionVectorView != nullptr && m_Rhi != nullptr)
+    {
+        m_Rhi->DestroyImageView(m_MotionVectorView);
+        m_MotionVectorView = nullptr;
+    }
+    if (m_MotionVectorImage != nullptr && m_Rhi != nullptr)
+    {
+        m_Rhi->DestroyImage(m_MotionVectorImage);
+        m_MotionVectorImage = nullptr;
+    }
+    if (m_DlssOutputView != nullptr && m_Rhi != nullptr)
+    {
+        m_Rhi->DestroyImageView(m_DlssOutputView);
+        m_DlssOutputView = nullptr;
+    }
+    if (m_DlssOutputImage != nullptr && m_Rhi != nullptr)
+    {
+        m_Rhi->DestroyImage(m_DlssOutputImage);
+        m_DlssOutputImage = nullptr;
+    }
+
     m_Rhi = nullptr;
     m_Initialized = false;
 }
@@ -85,6 +119,19 @@ void MainCameraFramebufferResources::UpdateAfterFramebufferRecreate()
     DestroyAttachments();
     SetupAttachments();
     SetupFramebuffers();
+    // The DLSS output must track the new swapchain extent, otherwise the
+    // CopyTextureRegion back to the backbuffer would be a size mismatch.
+    if (m_DlssOutputView != nullptr)
+    {
+        m_Rhi->DestroyImageView(m_DlssOutputView);
+        m_DlssOutputView = nullptr;
+    }
+    if (m_DlssOutputImage != nullptr)
+    {
+        m_Rhi->DestroyImage(m_DlssOutputImage);
+        m_DlssOutputImage = nullptr;
+    }
+    SetupDlssOutputTarget();
 
     m_Extent = m_Rhi->GetSwapchainInfo().extent;
     LOG_INFO(ZRender,
@@ -761,6 +808,127 @@ void MainCameraFramebufferResources::SetupRenderPass2()
             throw std::runtime_error("MainCameraFramebufferResources: create RP2 LDR render pass failed");
         }
     }
+}
+
+void MainCameraFramebufferResources::SetupMotionVectorPass()
+{
+    // DLSS stage 2: a dedicated R16G16B16A16_SFLOAT target whose RG channels
+    // hold motion vectors. Kept outside m_Framebuffer.attachments so none of the
+    // existing RP1/RP2 render passes or framebuffer layouts change.
+    RHIImage* image = nullptr;
+    RHIDeviceMemory* memory = nullptr;
+    RHIImageView* view = nullptr;
+    const RHIExtent2D extent = m_Rhi->GetSwapchainInfo().extent;
+    m_Rhi->CreateImage(extent.width, extent.height,
+                       RHI_FORMAT_R16G16B16A16_SFLOAT,
+                       RHI_IMAGE_TILING_OPTIMAL,
+                       RHI_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | RHI_IMAGE_USAGE_SAMPLED_BIT |
+                           RHI_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                       RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                       image, memory, 0, 1, 1);
+    if (image == nullptr) return;
+    m_Rhi->CreateImageView(image, RHI_FORMAT_R16G16B16A16_SFLOAT,
+                           RHI_IMAGE_ASPECT_COLOR_BIT, RHI_IMAGE_VIEW_TYPE_2D, 1, 1, view);
+    if (view == nullptr)
+    {
+        m_Rhi->DestroyImage(image);
+        return;
+    }
+
+    RHIAttachmentDescription att {};
+    att.format = RHI_FORMAT_R16G16B16A16_SFLOAT;
+    att.samples = RHI_SAMPLE_COUNT_1_BIT;
+    att.loadOp = RHI_ATTACHMENT_LOAD_OP_CLEAR;
+    att.storeOp = RHI_ATTACHMENT_STORE_OP_STORE;
+    att.stencilLoadOp = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
+    att.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
+    att.initialLayout = RHI_IMAGE_LAYOUT_UNDEFINED;
+    att.finalLayout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    RHIAttachmentReference color_ref {};
+    color_ref.attachment = 0;
+    color_ref.layout = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    RHISubpassDescription subpass {};
+    subpass.pipelineBindPoint = RHI_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &color_ref;
+
+    RHIRenderPassCreateInfo rp_ci {};
+    rp_ci.sType = RHI_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    rp_ci.attachmentCount = 1;
+    rp_ci.pAttachments = &att;
+    rp_ci.subpassCount = 1;
+    rp_ci.pSubpasses = &subpass;
+    RHIRenderPass* rp = nullptr;
+    if (m_Rhi->CreateRenderPass(&rp_ci, rp) != RHI_SUCCESS || rp == nullptr)
+    {
+        m_Rhi->DestroyImageView(view);
+        m_Rhi->DestroyImage(image);
+        return;
+    }
+
+    RHIImageView* attachments[1] = {view};
+    RHIFramebufferCreateInfo fb_ci {};
+    fb_ci.sType = RHI_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    fb_ci.renderPass = rp;
+    fb_ci.attachmentCount = 1;
+    fb_ci.pAttachments = attachments;
+    fb_ci.width = extent.width;
+    fb_ci.height = extent.height;
+    fb_ci.layers = 1;
+    RHIFramebuffer* fb = nullptr;
+    if (m_Rhi->CreateFramebuffer(&fb_ci, fb) != RHI_SUCCESS || fb == nullptr)
+    {
+        m_Rhi->DestroyRenderPass(rp);
+        m_Rhi->DestroyImageView(view);
+        m_Rhi->DestroyImage(image);
+        return;
+    }
+
+    m_MotionVectorImage = image;
+    m_MotionVectorView = view;
+    m_MotionVectorRenderPass = rp;
+    m_MotionVectorFramebuffer = fb;
+    LOG_INFO(ZRender, "MainCameraFramebufferResources: DLSS motion-vector target ready ({}x{}, RGBA16F)",
+             extent.width, extent.height);
+}
+
+void MainCameraFramebufferResources::SetupDlssOutputTarget()
+{
+    // DLSS stage 4: NGX writes kBufferTypeScalingOutputColor through a UAV, so
+    // the output cannot be the DXGI swapchain backbuffer (RTV only). Allocate a
+    // same-format/same-size image with RHI_IMAGE_USAGE_STORAGE_BIT and let the
+    // RHI copy it to the backbuffer on the dedicated DLSS command list.
+    RHIImage* image = nullptr;
+    RHIDeviceMemory* memory = nullptr;
+    RHIImageView* view = nullptr;
+    const RHIExtent2D extent = m_Rhi->GetSwapchainInfo().extent;
+    // In tonemap mode the color grading pass samples this image, so it must be
+    // HDR like backup_odd; in copy mode CopyTextureRegion requires the exact
+    // swapchain format.
+    const bool tone_mapped = std::getenv("ZENGINE_DLSS_TONEMAP") != nullptr;
+    const RHIFormat output_format = tone_mapped ? RHI_FORMAT_R16G16B16A16_SFLOAT
+                                                : RHI_FORMAT_R8G8B8A8_UNORM;
+    m_Rhi->CreateImage(extent.width, extent.height,
+                       output_format,
+                       RHI_IMAGE_TILING_OPTIMAL,
+                       RHI_IMAGE_USAGE_STORAGE_BIT | RHI_IMAGE_USAGE_SAMPLED_BIT |
+                           RHI_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                       RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                       image, memory, 0, 1, 1);
+    if (image == nullptr) return;
+    m_Rhi->CreateImageView(image, output_format,
+                           RHI_IMAGE_ASPECT_COLOR_BIT, RHI_IMAGE_VIEW_TYPE_2D, 1, 1, view);
+    if (view == nullptr)
+    {
+        m_Rhi->DestroyImage(image);
+        return;
+    }
+    m_DlssOutputImage = image;
+    m_DlssOutputView = view;
+    LOG_INFO(ZRender,
+             "MainCameraFramebufferResources: DLSS UAV output target ready ({}x{}, {})",
+             extent.width, extent.height, tone_mapped ? "RGBA16F" : "RGBA8_UNORM");
 }
 
 void MainCameraFramebufferResources::SetupFramebuffers()

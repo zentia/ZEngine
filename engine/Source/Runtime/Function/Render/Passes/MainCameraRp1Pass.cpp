@@ -1,3 +1,6 @@
+#if defined(_WIN32)
+    #include "Runtime/Function/Render/DLSS/StreamlineIntegration.h"
+#endif
 #include "Runtime/Function/Render/Passes/MainCameraRp1Pass.h"
 #include "Runtime/Function/Render/Passes/MainCameraRp1GraphDecl.h"
 #include "Runtime/Function/Render/MeshMaterialLayout.h"
@@ -41,6 +44,33 @@
 
 namespace
 {
+#if defined(_WIN32)
+    RHIExtent2D DlssRenderExtent(RHI* rhi)
+    {
+        uint32_t w = 0, h = 0;
+        if (ZEngine::DLSS::GetDLSSRenderExtent(w, h))
+        {
+            return RHIExtent2D{w, h};
+        }
+        return rhi->GetSwapchainInfo().extent;
+    }
+    void ScaleToDlssRenderResolution(RHI* rhi, RHIViewport& viewport, RHIRect2D& scissor)
+    {
+        uint32_t rw = 0, rh = 0;
+        if (!ZEngine::DLSS::GetDLSSRenderExtent(rw, rh)) return;
+        const RHIExtent2D out = rhi->GetSwapchainInfo().extent;
+        if (out.width == 0 || out.height == 0) return;
+        const float sx = static_cast<float>(rw) / out.width;
+        const float sy = static_cast<float>(rh) / out.height;
+        viewport.x *= sx; viewport.y *= sy;
+        viewport.width *= sx; viewport.height *= sy;
+        scissor.offset.x = static_cast<int32_t>(scissor.offset.x * sx);
+        scissor.offset.y = static_cast<int32_t>(scissor.offset.y * sy);
+        scissor.extent.width = static_cast<uint32_t>(scissor.extent.width * sx);
+        scissor.extent.height = static_cast<uint32_t>(scissor.extent.height * sy);
+    }
+#endif
+
     using namespace MainCameraPassShaderCommon;
 
     struct FallbackIblOwned
@@ -264,8 +294,12 @@ bool MainCameraRp1Pass::Initialize()
     m_MaterialDescriptorSetLayoutPtr = m_DescriptorInfos[_mesh_per_material].layout;
     SetupPipelines();
 
-    SetupDescriptorSets();
+    // Neutral IBL stand-ins have to exist BEFORE the descriptor sets are built:
+    // on DX12 every binding of every set in the root signature needs a valid
+    // descriptor, and the real HDR cubemaps are not uploaded yet at this point.
+    // The real cubemaps are patched in later by RefreshMeshGlobalIblDescriptors().
     EnsureFallbackIblTextures();
+    SetupDescriptorSets();
     SetupRenderGraphPath();
 
     m_Initialized = true;
@@ -1503,7 +1537,8 @@ void MainCameraRp1Pass::SetupDescriptorSets()
     mesh_global_descriptor_set_alloc_info.descriptorSetCount = 1;
     mesh_global_descriptor_set_alloc_info.pSetLayouts = &m_DescriptorInfos[_mesh_global].layout;
 
-    if (m_Rhi->AllocateDescriptorSets(&mesh_global_descriptor_set_alloc_info,
+    if (m_DescriptorInfos[_mesh_global].descriptor_set == nullptr &&
+        m_Rhi->AllocateDescriptorSets(&mesh_global_descriptor_set_alloc_info,
                                       m_DescriptorInfos[_mesh_global].descriptor_set) != RHI_SUCCESS)
     {
         throw std::runtime_error("MainCameraRp1Pass: allocate mesh global descriptor set");
@@ -1538,41 +1573,37 @@ void MainCameraRp1Pass::SetupDescriptorSets()
 
     const IBLResource& ibl = m_GlobalRenderResource->m_IblResource;
 
-    // Guard: if neither real IBL textures nor fallback textures are available,
-    // skip descriptor setup.
-    //
-    // 这条日志以前写的是 "(device removed?)"，把"根本没上传"和"设备掉了"混成了一
-    // 件事 —— Apple 上它每帧必现，害得每次看日志都要先怀疑一次 TDR。实际上来到
-    // 这里的绝大多数情况是 IBL 还没上传（`RenderSystem::Initialize` 没走
-    // `UploadGlobalRenderResource`），而真正的设备丢失会先在
-    // `EnsureFallbackIblTextures` 的 CreateGlobalImage / CreateCubeMap 上报出来。
-    // 措辞改成"还没上传"，并把它降级成 WARN —— descriptor 跳过是**有兜底**的降级
-    // 路径（不画环境光），不是渲染失败。
+    // IBL readiness must NOT gate the whole descriptor setup. DX12 requires all
+    // descriptor sets referenced by a root signature to be allocated and bound;
+    // the old early-return here skipped 13 writes plus the deferred-lighting /
+    // per-material / axis set allocations, which left the backbuffer at its clear
+    // color. Only the three IBL image bindings are optional -- they are patched
+    // in place by RefreshMeshGlobalIblDescriptors() once the real cubemaps (or
+    // the neutral fallback) become available.
     RHIImageView* setup_brdf = ibl.m_BrdflutTextureImageView != nullptr
         ? ibl.m_BrdflutTextureImageView : m_FallbackBrdfView;
     RHIImageView* setup_irradiance = ibl.m_IrradianceTextureImageView != nullptr
         ? ibl.m_IrradianceTextureImageView : m_FallbackCubeView;
     RHIImageView* setup_specular = ibl.m_SpecularTextureImageView != nullptr
         ? ibl.m_SpecularTextureImageView : m_FallbackCubeView;
-    if (setup_brdf == nullptr || setup_irradiance == nullptr ||
-        setup_specular == nullptr)
+    const bool have_ibl = setup_brdf != nullptr && setup_irradiance != nullptr && setup_specular != nullptr;
+
+    if (!have_ibl)
     {
         LOG_WARNING(ZRender,
                     "MainCameraRp1Pass::SetupDescriptorSets: no IBL textures bound yet (neither the real "
-                    "HDR cubemaps nor the neutral fallback exist) -- skipping the mesh global descriptor "
-                    "set; indirect lighting will be flat until RenderResource uploads the IBL");
-        return;
+                    "HDR cubemaps nor the neutral fallback exist) -- leaving only the three IBL image "
+                    "bindings unwritten; the remaining descriptor sets are still initialized");
     }
-
-    // 真 IBL 还是兜底 IBL，这一行是唯一的对外交代。以前这条路径上只有"兜底为空
-    // 时报错"这一条日志，于是"环境光其实是 4x4 中性灰"这件事在日志里完全看不出
-    // 来 —— Apple 上挂了很久就是没人发现。现在每次建 descriptor 都打一次。
-    LOG_INFO(ZRender,
-             "MainCameraRp1Pass::SetupDescriptorSets: IBL bound (irradiance={}, specular={}, brdf={}) -- "
-             "'real' = the uploaded HDR cubemaps, 'fallback' = the 4x4 neutral stand-in",
-             ibl.m_IrradianceTextureImageView != nullptr ? "real" : "fallback",
-             ibl.m_SpecularTextureImageView != nullptr ? "real" : "fallback",
-             ibl.m_BrdflutTextureImageView != nullptr ? "real" : "fallback");
+    else
+    {
+        LOG_INFO(ZRender,
+                 "MainCameraRp1Pass::SetupDescriptorSets: IBL bound (irradiance={}, specular={}, brdf={}) -- "
+                 "'real' = the uploaded HDR cubemaps, 'fallback' = the 4x4 neutral stand-in",
+                 ibl.m_IrradianceTextureImageView != nullptr ? "real" : "fallback",
+                 ibl.m_SpecularTextureImageView != nullptr ? "real" : "fallback",
+                 ibl.m_BrdflutTextureImageView != nullptr ? "real" : "fallback");
+    }
 
     RHIDescriptorImageInfo brdf_texture_image_info {};
     brdf_texture_image_info.sampler = ibl.m_BrdflutTextureSampler != nullptr ? ibl.m_BrdflutTextureSampler : m_FallbackSampler;
@@ -1611,9 +1642,15 @@ void MainCameraRp1Pass::SetupDescriptorSets()
             is_dx12 ? (write_index == 0 ? RHI_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : RHI_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC) : RHI_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
         mesh_descriptor_writes_info[write_index].descriptorCount = 1;
     }
-    mesh_descriptor_writes_info[0].pBufferInfo = &mesh_perframe_storage_buffer_info;
-    mesh_descriptor_writes_info[1].pBufferInfo = &mesh_perdrawcall_storage_buffer_info;
-    mesh_descriptor_writes_info[2].pBufferInfo = &mesh_per_drawcall_vertex_blending_storage_buffer_info;
+    // A write with neither pBufferInfo nor pImageInfo is a no-op for the RHI.
+    // Leaving the pointer null is how we skip a binding whose resource is not
+    // ready, instead of handing a null resource down to UpdateDescriptorSets.
+    if (m_GlobalRenderResource->m_StorageBuffer.m_GlobalUploadRingbuffer != nullptr)
+    {
+        mesh_descriptor_writes_info[0].pBufferInfo = &mesh_perframe_storage_buffer_info;
+        mesh_descriptor_writes_info[1].pBufferInfo = &mesh_perdrawcall_storage_buffer_info;
+        mesh_descriptor_writes_info[2].pBufferInfo = &mesh_per_drawcall_vertex_blending_storage_buffer_info;
+    }
 
     for (uint32_t write_index = 3; write_index < 8; ++write_index)
     {
@@ -1623,11 +1660,20 @@ void MainCameraRp1Pass::SetupDescriptorSets()
         mesh_descriptor_writes_info[write_index].descriptorType = RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         mesh_descriptor_writes_info[write_index].descriptorCount = 1;
     }
-    mesh_descriptor_writes_info[3].pImageInfo = &brdf_texture_image_info;
-    mesh_descriptor_writes_info[4].pImageInfo = &irradiance_texture_image_info;
-    mesh_descriptor_writes_info[5].pImageInfo = &specular_texture_image_info;
-    mesh_descriptor_writes_info[6].pImageInfo = &point_light_shadow_texture_image_info;
-    mesh_descriptor_writes_info[7].pImageInfo = &directional_light_shadow_texture_image_info;
+    if (have_ibl)
+    {
+        mesh_descriptor_writes_info[3].pImageInfo = &brdf_texture_image_info;
+        mesh_descriptor_writes_info[4].pImageInfo = &irradiance_texture_image_info;
+        mesh_descriptor_writes_info[5].pImageInfo = &specular_texture_image_info;
+    }
+    if (m_PointLightShadowColorImageView != nullptr)
+    {
+        mesh_descriptor_writes_info[6].pImageInfo = &point_light_shadow_texture_image_info;
+    }
+    if (m_DirectionalLightShadowColorImageView != nullptr)
+    {
+        mesh_descriptor_writes_info[7].pImageInfo = &directional_light_shadow_texture_image_info;
+    }
 
     RHIDescriptorBufferInfo megalights_lights_buffer_info = {};
     RHIDescriptorBufferInfo megalights_indices_buffer_info = {};
@@ -1695,7 +1741,8 @@ void MainCameraRp1Pass::SetupDescriptorSets()
     gbuffer_light_global_descriptor_set_alloc_info.descriptorSetCount = 1;
     gbuffer_light_global_descriptor_set_alloc_info.pSetLayouts = &m_DescriptorInfos[_deferred_lighting].layout;
 
-    if (m_Rhi->AllocateDescriptorSets(&gbuffer_light_global_descriptor_set_alloc_info,
+    if (m_DescriptorInfos[_deferred_lighting].descriptor_set == nullptr &&
+        m_Rhi->AllocateDescriptorSets(&gbuffer_light_global_descriptor_set_alloc_info,
                                       m_DescriptorInfos[_deferred_lighting].descriptor_set) != RHI_SUCCESS)
     {
         throw std::runtime_error("MainCameraRp1Pass: allocate deferred lighting descriptor set");
@@ -1707,7 +1754,8 @@ void MainCameraRp1Pass::SetupDescriptorSets()
     // DX12 requires ALL descriptor sets in the root signature to be bound;
     // a null set causes the GPU to return 0 (black) for any access.
     // Sky mesh doesn't use per-material params, but the set must be valid.
-    if (m_DescriptorInfos[_mesh_per_material].layout != nullptr)
+    if (m_DescriptorInfos[_mesh_per_material].layout != nullptr &&
+        m_DescriptorInfos[_mesh_per_material].descriptor_set == nullptr)
     {
         RHIDescriptorSetAllocateInfo mesh_per_material_alloc_info {};
         mesh_per_material_alloc_info.sType = RHI_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -1751,8 +1799,9 @@ void MainCameraRp1Pass::SetupAxisDescriptorSet()
     axis_descriptor_set_alloc_info.descriptorSetCount = 1;
     axis_descriptor_set_alloc_info.pSetLayouts      = &m_DescriptorInfos[_axis].layout;
 
-    if (m_Rhi->AllocateDescriptorSets(&axis_descriptor_set_alloc_info, m_DescriptorInfos[_axis].descriptor_set) !=
-        RHI_SUCCESS)
+    if (m_DescriptorInfos[_axis].descriptor_set == nullptr &&
+        m_Rhi->AllocateDescriptorSets(&axis_descriptor_set_alloc_info, m_DescriptorInfos[_axis].descriptor_set) !=
+            RHI_SUCCESS)
     {
         LOG_ERROR(ZRender, "MainCameraRp1Pass: allocate axis descriptor set failed -- editor gizmo stays hidden");
         return;
@@ -1775,14 +1824,20 @@ void MainCameraRp1Pass::SetupAxisDescriptorSet()
     axis_descriptor_writes_info[0].dstBinding      = 0;
     axis_descriptor_writes_info[0].descriptorType  = RHI_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
     axis_descriptor_writes_info[0].descriptorCount = 1;
-    axis_descriptor_writes_info[0].pBufferInfo     = &axis_perframe_storage_buffer_info;
+    if (axis_perframe_storage_buffer_info.buffer != nullptr)
+    {
+        axis_descriptor_writes_info[0].pBufferInfo = &axis_perframe_storage_buffer_info;
+    }
 
     axis_descriptor_writes_info[1].sType           = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     axis_descriptor_writes_info[1].dstSet          = m_DescriptorInfos[_axis].descriptor_set;
     axis_descriptor_writes_info[1].dstBinding      = 1;
     axis_descriptor_writes_info[1].descriptorType  = RHI_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     axis_descriptor_writes_info[1].descriptorCount = 1;
-    axis_descriptor_writes_info[1].pBufferInfo     = &axis_storage_buffer_info;
+    if (axis_storage_buffer_info.buffer != nullptr)
+    {
+        axis_descriptor_writes_info[1].pBufferInfo = &axis_storage_buffer_info;
+    }
 
     m_Rhi->UpdateDescriptorSets(2, axis_descriptor_writes_info, 0, nullptr);
 }
@@ -1846,6 +1901,41 @@ void MainCameraRp1Pass::RefreshDeferredLightingInputAttachments()
     deferred_lighting_descriptor_writes_info[3].dstBinding = 3;
     deferred_lighting_descriptor_writes_info[3].pImageInfo = &depth_input_attachment_info;
 
+    // A write with no pImageInfo is a no-op. Skip the attachments that have not
+    // been created yet (e.g. the screen depth image in a headless context)
+    // instead of passing a null imageView down to UpdateDescriptorSets.
+    if (gbuffer_normal_input_attachment_info.imageView == nullptr)
+    {
+        deferred_lighting_descriptor_writes_info[0].pImageInfo = nullptr;
+    }
+    if (gbuffer_metallic_roughness_shadingmodeid_input_attachment_info.imageView == nullptr)
+    {
+        deferred_lighting_descriptor_writes_info[1].pImageInfo = nullptr;
+    }
+    if (gbuffer_albedo_input_attachment_info.imageView == nullptr)
+    {
+        deferred_lighting_descriptor_writes_info[2].pImageInfo = nullptr;
+    }
+    if (depth_input_attachment_info.imageView == nullptr)
+    {
+        deferred_lighting_descriptor_writes_info[3].pImageInfo = nullptr;
+    }
+
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 3)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto& w = deferred_lighting_descriptor_writes_info[i];
+                LOG_INFO(ZRender,
+                         "RP1 DeferredDS write[{}]: dstSet={} binding={} hasImageInfo={} imageView={} sampler={}",
+                         i, (void*)w.dstSet, w.dstBinding, w.pImageInfo != nullptr,
+                         w.pImageInfo != nullptr ? (void*)w.pImageInfo->imageView : nullptr,
+                         w.pImageInfo != nullptr ? (void*)w.pImageInfo->sampler : nullptr);
+            }
+        }
+    }
     m_Rhi->UpdateDescriptorSets(4, deferred_lighting_descriptor_writes_info, 0, nullptr);
 
     // Metal：binding 4 = SSAO（真 AO 图或 1x1 白图兜底）。每帧都写 —— 这一帧 AO 跑没
@@ -2030,8 +2120,14 @@ void MainCameraRp1Pass::RefreshMeshGlobalIblDescriptors()
     mesh_descriptor_writes_info[0].pImageInfo = &brdf_texture_image_info;
     mesh_descriptor_writes_info[1].pImageInfo = &irradiance_texture_image_info;
     mesh_descriptor_writes_info[2].pImageInfo = &specular_texture_image_info;
-    mesh_descriptor_writes_info[3].pImageInfo = &point_light_shadow_texture_image_info;
-    mesh_descriptor_writes_info[4].pImageInfo = &directional_light_shadow_texture_image_info;
+    if (m_PointLightShadowColorImageView != nullptr)
+    {
+        mesh_descriptor_writes_info[3].pImageInfo = &point_light_shadow_texture_image_info;
+    }
+    if (m_DirectionalLightShadowColorImageView != nullptr)
+    {
+        mesh_descriptor_writes_info[4].pImageInfo = &directional_light_shadow_texture_image_info;
+    }
 
     m_Rhi->UpdateDescriptorSets(5, mesh_descriptor_writes_info, 0, nullptr);
 }
@@ -2063,6 +2159,9 @@ void MainCameraRp1Pass::ResolveViewportScissor(ViewportType viewport_type,
     }
     out_scissor = m_Rhi->GetSwapchainInfo().scissor[static_cast<uint32_t>(viewport_type)];
 
+#if defined(_WIN32)
+    ScaleToDlssRenderResolution(m_Rhi, out_viewport, out_scissor);
+#endif
     if (viewport_type == ViewportType::scene)
     {
         if (auto* render_system = GET_SYSTEM(RenderSystem))
@@ -2294,7 +2393,12 @@ void MainCameraRp1Pass::DrawGBufferPass(const std::array<bool, 2>& skybox_visibl
     renderpass_begin_info.renderPass = m_FbResources->getGBufferRenderPass();
     renderpass_begin_info.framebuffer = m_FbResources->getGBufferFramebuffer();
     renderpass_begin_info.renderArea.offset = {0, 0};
-    renderpass_begin_info.renderArea.extent = m_Rhi->GetSwapchainInfo().extent;
+    renderpass_begin_info.renderArea.extent =
+#if defined(_WIN32)
+            DlssRenderExtent(m_Rhi);
+#else
+            m_Rhi->GetSwapchainInfo().extent;
+#endif
 
     RHIClearValue clear_values[4];
     clear_values[0].color = {{0.0f, 0.0f, 0.0f, 0.0f}};  // GBufferA
@@ -2367,7 +2471,12 @@ void MainCameraRp1Pass::DrawDeferredLightingPass(const std::array<bool, 2>& skyb
     renderpass_begin_info.renderPass = m_FbResources->getDeferredLightingRenderPass();
     renderpass_begin_info.framebuffer = m_FbResources->getDeferredLightingFramebuffer();
     renderpass_begin_info.renderArea.offset = {0, 0};
-    renderpass_begin_info.renderArea.extent = m_Rhi->GetSwapchainInfo().extent;
+    renderpass_begin_info.renderArea.extent =
+#if defined(_WIN32)
+            DlssRenderExtent(m_Rhi);
+#else
+            m_Rhi->GetSwapchainInfo().extent;
+#endif
 
     constexpr float k_scene_clear_r = 0.29f;
     constexpr float k_scene_clear_g = 0.345f;
@@ -2444,7 +2553,12 @@ void MainCameraRp1Pass::DrawForwardLightingPass(const std::array<bool, 2>& skybo
     renderpass_begin_info.renderPass = m_FbResources->getForwardLightingRenderPass();
     renderpass_begin_info.framebuffer = m_FbResources->getForwardLightingFramebuffer();
     renderpass_begin_info.renderArea.offset = {0, 0};
-    renderpass_begin_info.renderArea.extent = m_Rhi->GetSwapchainInfo().extent;
+    renderpass_begin_info.renderArea.extent =
+#if defined(_WIN32)
+            DlssRenderExtent(m_Rhi);
+#else
+            m_Rhi->GetSwapchainInfo().extent;
+#endif
 
     RHIClearValue clear_values[2];
     clear_values[0].color = {{0.0f, 0.0f, 0.0f, 0.0f}};  // BackupOdd (load)
@@ -3184,6 +3298,14 @@ void MainCameraRp1Pass::DrawMeshGbuffer(ViewportType viewport_type)
     const auto& visible_nodes =
         render_scene ? render_scene->GetMainCameraOpaqueMeshNodes(viewport_type) : (m_ActiveMainCameraVisibleMeshNodes ? *m_ActiveMainCameraVisibleMeshNodes : *(m_VisiableNodes.p_main_camera_visible_mesh_nodes));
 
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 8)
+            LOG_INFO(ZRender, "RP1 GBuffer probe: viewport={} visibleNodes={} entities={} scenePtr={}",
+                     (int)viewport_type, visible_nodes.size(),
+                     render_scene != nullptr ? render_scene->m_RenderEntities.size() : 0,
+                     (void*)render_scene);
+    }
     std::map<GpuPBRMaterial*, std::map<GpuMesh*, std::vector<MeshNode>>> draw_batches;
     for (const RenderMeshNode& node : visible_nodes)
     {
@@ -3240,6 +3362,12 @@ void MainCameraRp1Pass::DrawMeshGbuffer(ViewportType viewport_type)
 
     float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     m_Rhi->PushEvent(m_Rhi->GetCurrentCommandBuffer(), "Mesh GBuffer", color);
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 4)
+            LOG_INFO(ZRender, "RP1 GBuffer draw begin: materialBatches={} viewport={}",
+                     draw_batches.size(), (int)viewport_type);
+    }
     SetPerViewportData(viewport_type);
     SetViewportScissor(viewport_type);
 
@@ -3769,6 +3897,16 @@ void MainCameraRp1Pass::DrawDeferredLighting(ViewportType viewport_type)
                                     2,
                                     dynamic_offsets);
 
+    {
+        static int s_probe = 0;
+        if (s_probe++ < 4)
+            LOG_INFO(ZRender,
+                     "RP1 DeferredLighting draw: viewport={} megaLights={} pipeline={} dynOffset={} "
+                     "globalSet={} inputSet={}",
+                     (int)viewport_type, use_megalights, pipeline_index, perframe_dynamic_offset,
+                     (void*)m_DescriptorInfos[_mesh_global].descriptor_set,
+                     (void*)m_DescriptorInfos[_deferred_lighting].descriptor_set);
+    }
     m_Rhi->CmdDraw(m_Rhi->GetCurrentCommandBuffer(), 3, 1, 0, 0);
 
     if (use_megalights && MegaLights::IsSpatialDenoiseEnabled())

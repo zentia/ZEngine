@@ -216,6 +216,47 @@ function registerP5Panel(): void {
         " invokeMissing=" + EditorScriptPanel.InvokeButton("No Such Button"));
 }
 
+// ---------------------------------------------------------------------------
+// P6: a runtime-registered EditorWindow (#1).
+//
+// Before P6 the window table was a compile-time const C++ array: an editor
+// script could only push text into the ONE built-in "Script Panel".  Here a
+// script CREATES its own dockable window, gives it independent content and a
+// button, and verifies the whole path headlessly via InvokeWindowButton.
+// Re-running OnEditorLoad after a script reload is idempotent by design.
+// ---------------------------------------------------------------------------
+
+export function OnScriptWindowPing(): void {
+    console.log("[EditorScripts] Script Tools > Ping clicked.");
+}
+
+function registerP6Windows(): void {
+    const title = "Script Tools";
+    const registered = EditorScriptPanel.RegisterWindow(title, false);
+    // Re-registering must refresh, not duplicate.
+    EditorScriptPanel.RegisterWindow(title, false);
+
+    EditorScriptPanel.SetWindowLines(title, [
+        "Runtime-registered EditorWindow (#1)",
+        "Owner: Bootstrap.ts",
+        "This content is private to this window, not the shared Script Panel.",
+    ]);
+    EditorScriptPanel.AddWindowButton(title, "Ping", "Bootstrap", "OnScriptWindowPing");
+    // Same label replaces rather than stacks (same rule as P5 / menu hooks).
+    EditorScriptPanel.AddWindowButton(title, "Ping", "Bootstrap", "OnScriptWindowPing");
+
+    const lines = EditorScriptPanel.GetWindowLines(title);
+    console.log("[EditorScripts] windows: registered=" + registered +
+        " count=" + EditorScriptPanel.GetWindowCount() +
+        " title0='" + EditorScriptPanel.GetWindowTitleAt(0) + "'" +
+        " has=" + EditorScriptPanel.HasWindow(title) +
+        " lines=" + lines.length + " linesIsArray=" + Array.isArray(lines) +
+        " buttons=" + EditorScriptPanel.GetWindowButtonCount(title) +
+        " invoke=" + EditorScriptPanel.InvokeWindowButton(title, "Ping") +
+        " invokeMissing=" + EditorScriptPanel.InvokeWindowButton(title, "No Such Button") +
+        " unknownTitle=" + EditorScriptPanel.SetWindowLines("No Such Window", ["x"]));
+}
+
 export function OnEditorLoad(): void {
     reportEnvironment();
     reportP1Facades();
@@ -224,6 +265,7 @@ export function OnEditorLoad(): void {
     EditorMenu.AddItem("Self Test/Containers", "Bootstrap", "OnSelfTestContainers", 21);
     EditorMenu.AddItem("Refresh Script Panel", "Bootstrap", "OnPanelRefresh", 5);
     registerP5Panel();
+    registerP6Windows();
 }
 
 export function OnEditorUnload(): void {

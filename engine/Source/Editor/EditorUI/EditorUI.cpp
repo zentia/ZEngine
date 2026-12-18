@@ -7,8 +7,10 @@
 #include "Editor/EditorScenePlacement/EditorScenePlacement.h"
 #include "Editor/FloatingPanel/FloatingPanelManager.h"
 #include "Editor/EditorUI/EditorWindowRegistry.h"
+#include "Editor/Scripting/EditorScriptWindowRegistry.h"  // runtime script windows (#1)
 #include "Editor/EditorWindow/EditorWindow.h"
 #include "Editor/EditorWindow/ZSlateConsoleWindow/ZSlateConsoleWindow.h"
+#include "Editor/EditorWindow/ZSlateScriptPanelWindow/ZSlateScriptPanelWindow.h"
 #include "Editor/EditorWindow/ZSlateContentBrowserWindow/ZSlateContentBrowserWindow.h"
 #include "Editor/Menu/MenuController.h"
 #include "Editor/Platform/Interface/GUIView.h"
@@ -34,7 +36,9 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace
@@ -177,6 +181,56 @@ namespace
         (void)nativeWindowHandle; (void)big_icon_path; (void)small_icon_path;
         LOG_INFO(ZEditor, "EditorUI: window icon loading not implemented on this platform");
 #endif
+    }
+
+    // ------------------------------------------------------------------------
+    // Runtime script windows (#1): turn EditorScriptWindowRegistry rows into
+    // REAL dockable EditorUI windows.  Before this, the built-in descriptor
+    // table was compile-time const and editor scripts could only push content
+    // into one shared "Script Panel".
+    //
+    // The dock title is Entry::title.c_str() -- a stable pointer into the
+    // registry's std::map node.  Unmount destroys the window BEFORE the host
+    // erases that node, so the raw const char* never dangles while in use.
+    // ------------------------------------------------------------------------
+    void InstallScriptWindowHost(EditorUI& ui)
+    {
+        using namespace EditorScriptWindowRegistry;
+
+        std::vector<std::string> reserved;
+        for (const EditorWindowDescriptor& descriptor : EditorWindowRegistry::GetBuiltinDescriptors())
+        {
+            if (descriptor.dock_title != nullptr)
+                reserved.emplace_back(descriptor.dock_title);
+        }
+        SetReservedTitles(std::move(reserved));
+
+        SetHost([&ui](HostAction action, const std::string& title) {
+            if (action == HostAction::Mount)
+            {
+                const Entry* entry = Find(title);
+                if (entry == nullptr)
+                    return;
+                EditorWindowDescriptor descriptor;
+                descriptor.dock_title = entry->title.c_str();
+                descriptor.default_open = entry->default_open;
+                descriptor.category = EditorWindowCategory::General;
+                // type_id stays typeid(void): a script window is addressed by
+                // title, never by C++ type.
+                const char* key = entry->title.c_str();
+                descriptor.factory = [key](EditorUI* owner) -> EditorWindow* {
+                    return MemoryManager::CreateObject<ZSlateScriptPanelWindow>(owner, key);
+                };
+                ui.RegisterEditorWindow(descriptor);
+            }
+            else
+            {
+                ui.UnregisterEditorWindow(title.c_str());
+            }
+        });
+
+        // Scripts that registered before EditorUI existed still get a window.
+        MountPending();
     }
 }  // namespace
 
@@ -413,16 +467,42 @@ void EditorUI::RegisterEditorWindow(const EditorWindowDescriptor& descriptor)
 void EditorUI::RegisterAllEditorWindow()
 {
     EditorWindowRegistry::RegisterBuiltinWindows(*this);
+    InstallScriptWindowHost(*this);
 }
 
 void EditorUI::UnregisterAllEditorWindow()
 {
+    // The host captures `this`; clear it before the object goes away so a
+    // later EditorScriptingManager::Shutdown() cannot call into a dead UI.
+    EditorScriptWindowRegistry::ClearHost();
     for (const auto& it : m_EditorWindows)
     {
         MemoryManager::DestroyObject(it);
     }
     m_EditorWindows.clear();
     m_WindowMap.clear();
+}
+
+void EditorUI::UnregisterEditorWindow(const char* title)
+{
+    if (title == nullptr)
+        return;
+    for (auto it = m_EditorWindows.begin(); it != m_EditorWindows.end(); ++it)
+    {
+        EditorWindow* window = *it;
+        if (window == nullptr || window->m_Title == nullptr || std::strcmp(window->m_Title, title) != 0)
+            continue;
+        for (auto map_it = m_WindowMap.begin(); map_it != m_WindowMap.end();)
+        {
+            if (map_it->second == window)
+                map_it = m_WindowMap.erase(map_it);
+            else
+                ++map_it;
+        }
+        m_EditorWindows.erase(it);
+        MemoryManager::DestroyObject(window);
+        return;
+    }
 }
 
 std::vector<EditorWindow*> EditorUI::GetEditorWindows() const

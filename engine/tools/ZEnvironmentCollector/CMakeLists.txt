@@ -261,7 +261,9 @@ set_target_properties(${DLL_PROBE_TARGET} PROPERTIES
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     OUTPUT_NAME "ZDllLoadProbe"
-    FOLDER "Tools"
+    # Both executables belong INSIDE Tools/ZEnvironmentCollector, not beside it
+    # -- see the FOLDER note on ENVIRONMENT_CHECK_TARGET below.
+    FOLDER "Tools/ZEnvironmentCollector"
 )
 # /NODEFAULTLIB + a raw entry point: the probe links no CRT at all, so its CRT
 # choice is irrelevant -- and pinning it keeps the probe identical between a
@@ -353,12 +355,21 @@ if(ENVIRONMENT_CHECK_WITH_ZSLATE)
 endif()
 add_dependencies(${ENVIRONMENT_CHECK_TARGET} ${DLL_PROBE_TARGET})
 
+# In a full-tree configure TargetFolders.cmake derives
+# Tools/ZEnvironmentCollector from this source directory and creates a VS
+# solution folder with that exact name. Keep the collector inside it: leaving
+# it at FOLDER "Tools" puts a project named ZEnvironmentCollector *next to* a
+# folder named ZEnvironmentCollector, and Visual Studio then refuses to load
+# the .sln ("The solution already contains an item named ..."). Parent and
+# child sharing a name (as ZSlate, BqLog, ... already do) is fine; siblings
+# are not. Standalone configures do not enable USE_FOLDERS, so this is a no-op
+# there.
 set_target_properties(${ENVIRONMENT_CHECK_TARGET} PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     OUTPUT_NAME "ZEnvironmentCollector"
-    FOLDER "Tools"
+    FOLDER "Tools/ZEnvironmentCollector"
 )
 if(ENVIRONMENT_CHECK_STANDALONE)
     # Only the shipped, self-contained build is /MT -- see the CRT block above.
@@ -549,6 +560,12 @@ install(FILES profiles/osgame.ini DESTINATION "${ENVIRONMENT_CHECK_OUTPUT_SUBDIR
 # person who ends up with the archive is usually not the person who cloned the
 # repository.
 install(FILES README.md DESTINATION "." COMPONENT EnvironmentCollector)
+# Incident-side PowerShell helper: exports the FULL System/Application event
+# logs and copies nearby LiveKernelReports dumps. The collector package itself
+# only ships a redacted, rule-filtered subset, so this has to travel with the
+# folder that a support engineer hands to the affected machine.
+install(FILES collect_gpu_incident_winevents.ps1
+        DESTINATION "${ENVIRONMENT_CHECK_OUTPUT_SUBDIR}" COMPONENT EnvironmentCollector)
 install(FILES LICENSE-stb.txt DESTINATION "${ENVIRONMENT_CHECK_OUTPUT_SUBDIR}" COMPONENT EnvironmentCollector)
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../3rdparty/minizip-ng/LICENSE"
         DESTINATION "${ENVIRONMENT_CHECK_OUTPUT_SUBDIR}" RENAME LICENSE-minizip-ng.txt

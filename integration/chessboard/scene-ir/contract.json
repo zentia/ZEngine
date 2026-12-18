@@ -34,7 +34,7 @@
     {
       "id": "visual-pack",
       "path": "visual-pack.json",
-      "sha256": "f39d8392b174e02d89cbfc6b10ad4a1946ebe773f2ed2e78a68e532d11f00d60",
+      "sha256": "fd21d9e0512d860ca105649461d20b299e63e61d156f5827ccad52b906cfb332",
       "role": "AI visual layer: skybox / post_processing / materials / volume / lighting"
     },
     {
@@ -62,37 +62,35 @@
     {
       "id": "osgame-deployed",
       "root": "G:/OSGame/Client_proj/Project/Assets/ZEngineChessboard",
-      "state": "known_older_revision",
-      "p0_action": "declare and sha-lock only; do NOT overwrite",
-      "reason": "该副本是 2026-11-06 核心契约收敛之前部署的旧版：3 个 anchor（含 info_plinth）、18 parts、frame 7，ZBRD sha 与 canonical 不同；其 Meshes/、Materials/、.unity 场景均按旧版派生。直接覆盖 json 会让契约与已落地 Unity 资产失配。",
+      "state": "aligned",
+      "p0_action": "sha-locked to canonical; re-deploy on next canonical change",
+      "reason": "2026-11-10 已完成 trunk 对齐：重跑 zboard.py --variants + unity_scene.py + deploy_to_trunk.py --apply --force-scene，board.zbrd / board.manifest.json / board-spec / style-pack / visual-pack 的 sha 已与 canonical 一致；anchor_info_plinth 从场景与 Meshes/、Materials/ 中移除，moon_orb（deco_moon）资产补入。",
       "evidence": {
-        "anchors": "3 ['seat_home','seat_guest','info_plinth'] vs canonical 2 ['seat_home','seat_guest']",
-        "parts": "18 vs canonical 17",
-        "frame_parts": "7 vs canonical 6",
-        "zbrd_sha256": "f2ece2e4c6c94618b9cf43fc2217e41959920b7786a42dd9cf009c091671029a vs 86bbd81085e0c7f98668a86db3c45c48f8ca017e05164b04029b848fff4635b5"
+        "anchors": "2 ['seat_home','seat_guest'] == canonical（info_plinth 已移除）",
+        "parts": "18 == canonical 18",
+        "frame_parts": "6 == canonical 6",
+        "zbrd_sha256": "2b8327cd309809eb == canonical（board.zbrd 已对齐）"
       },
       "align_requires": [
-        "重跑 zboard.py --variants 派生新 ZBRD / manifest",
-        "重建 Assets/ZEngineChessboard/Meshes/ 与 Materials/ 并保留 .meta GUID",
-        "重跑 unity_scene.py 生成 ART_OS_AC90_HD.unity 并 --check",
-        "Unity 编辑器实测打开无 Missing Prefab Asset",
+        "Unity 编辑器实测打开 ART_OS_AC90_HD.unity 无 Missing Prefab Asset / Missing Material",
+        "Unity 里跑 ZChessboard/Chessboard Diagnostics 生成 decoration_deco_moon.asset（复用预置 .meta GUID 53c34f3b）并确认无 stale 提示",
         "全量回归 test_board.py / test_zbrd_js.mjs"
       ],
       "files": [
         {
           "canonical_id": "board-spec",
           "path": "G:/OSGame/Client_proj/Project/Assets/ZEngineChessboard/board-spec.json",
-          "deployed_sha256": "6fbf7b12bdcc67f611c03cd9d1858844c2f9dcf6ca0c5c5f411952f38ba0238e"
+          "deployed_sha256": "429adf2b3de1d0cb77703bde046885e3beae93867e2acc42806823961283f1cb"
         },
         {
           "canonical_id": "style-pack",
           "path": "G:/OSGame/Client_proj/Project/Assets/ZEngineChessboard/style-pack.json",
-          "deployed_sha256": "3fa3bd347b7b3bf7df1db00f0a5606ee04ebf2bd58dd7f08476a125cd3abbd11"
+          "deployed_sha256": "ae8510ae62f862f994e7d53baddb577bffdcaec2d338435a887647a7fc72207f"
         },
         {
           "canonical_id": "visual-pack",
           "path": "G:/OSGame/Client_proj/Project/Assets/ZEngineChessboard/visual-pack.json",
-          "deployed_sha256": "f39d8392b174e02d89cbfc6b10ad4a1946ebe773f2ed2e78a68e532d11f00d60"
+          "deployed_sha256": "fd21d9e0512d860ca105649461d20b299e63e61d156f5827ccad52b906cfb332"
         }
       ]
     }

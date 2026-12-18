@@ -496,7 +496,7 @@ public:
    - Apply 之后 `SaveSourcePrefab` 按**原 fileID** 重写源 `.prefab` / `.zasset`（场景对 Prefab 内对象的引用是 (文件, fileID)，重编号会悄悄指错），再对关卡里同源的其它实例 `MergeFromSource`（它们自己的覆盖保留）；
    - 覆盖列表进撤销：`MakeOverrideListUndoRecord`，和字段的 `RecordComponent` 同一个撤销步骤，列表没变时自动丢弃。
    
-   ZSlate Inspector（`ZSlateInspectorWindow.cpp`）：选中 Prefab 实例里的物体时顶部出现 "Prefab <源文件>  N overrides" + Apply All / Revert All，下面每条覆盖一行带 Revert / Apply；被覆盖字段的标签是蓝色；Transform 的位置 / 旋转 / 缩放和通用字段的提交都走同步。**界面只做了 clang-cl 类型检查，没上机看过**。ZSlate 没有右键菜单设施，所以没做成右键菜单。Apply 改的是源文件，和 Unity 一样不进撤销。
+   ZSlate Inspector（`ZSlateInspectorWindow.cpp`）：选中 Prefab 实例里的物体时顶部出现 "Prefab <源文件>  N overrides" + Apply All / Revert All，下面每条覆盖一行带 Revert / Apply；被覆盖字段的标签是蓝色；Transform 的位置 / 旋转 / 缩放和通用字段的提交都走同步。**这棵按钮树已抽出为 `PrefabOverrideSection.h`，产品与 headless 测试编同一份逻辑，2026-11-05 实测真实 paint + 鼠标注入 53/53（见 §9.4.1 的 37）**。ZSlate 没有右键菜单设施，所以没做成右键菜单。Apply 改的是源文件，和 Unity 一样不进撤销。
    
    内容浏览器拖 Prefab 进场景**已接（2026-10-26）**：`EditorScenePlacement` 改走 `PrefabSceneBinding::InstantiateIntoLevel`（= `InstantiateAsPrefab` + `PlaceInLevel`），一个撤销步骤；以前那条路径（`InstantiateFromPath` + 只 `CreateObject` 根）只把根放进关卡，子 GameObject 挂在根的 Transform 下却不是关卡对象，也不留 Prefab 关联。
 4. ~~**Prefab Variant**~~ —— **已落地（2026-10-27）**，采用模型 A（真·继承）。此前它是**死代码**：`SetVariantBase` 零调用者，`IsVariant()` 恒 false，`InstantiateVariant` 永远退化成 `InstantiateAsPrefab`，1365 行端到端测试零覆盖。落地内容：
@@ -515,7 +515,7 @@ public:
    - ~~**Variant 结构性覆盖**~~ —— **已落地（2026-10-27）**。上面那轮只覆盖了"改值"，加/删组件仍只有 `PrefabInstance` 那一份（`m_added_components` / `m_removed_components`），Variant 的永远为空。难点在"加组件"：Variant 不拥有对象树，那个组件对象得有去处 —— 解法是让 Variant 文件携带它（header 在 fileID 1，新增组件在 2..N，`SaveVariantAsset` 一起写，header 用 `ImmediatePtr` 指向），于是 `SaveVariantAsset` 不再是恒写单对象。实例化时新增组件**必须克隆**（它和 base 模板一样是共享的，交出去就是 P14 的翻版），顺序是先删后加、且整体在 `PostLoadResource` 之前。测试 M 组 32 项（两轨各 12），其中 M11 / M12 钉的就是"拿到的不是模板对象本身"和"两次实例化拿到两个独立组件"。2 处变异各转红。
    - ~~**结构性覆盖的 Revert / MergeFromSource / Inspector**~~ —— **已落地（A8，2026-10-27）**，见 §9.4.1 的 21–26。
    - ~~结构性 Revert 没进撤销栈~~ —— **已落地（2026-10-28）**，见 §9.4.1 的 29。
-   - **尚未做**：① ~~结构性 Revert 没进撤销栈~~（已做）；② **普通 prefab 的结构性 Apply**——要给源图加新对象、分新 fileID，Inspector 对这类行只给 Revert；③ **结构性覆盖的 ZSlate 界面没上机看**，只过 `-fsyntax-only`；④ ~~Camera / Particle 里同型的空指针~~（已修，§9.4.1 30）；⑤ ~~相机默认参数没有 instance ID~~（已修，§9.4.1 32）。
+   - **尚未做**：① ~~结构性 Revert 没进撤销栈~~（已做）；② **普通 prefab 的结构性 Apply**——要给源图加新对象、分新 fileID，Inspector 对这类行只给 Revert；③ ~~结构性覆盖的 ZSlate 界面没上机看~~（**已上机 2026-11-05**：`ZSlateInspectorSectionTests` 真实 paint + 鼠标注入，结构行只给 Revert、`can_apply` 隐藏 Apply All、点完状态变化全部实测，见 §9.4.1 的 37）；④ ~~Camera / Particle 里同型的空指针~~（已修，§9.4.1 30）；⑤ ~~相机默认参数没有 instance ID~~（已修，§9.4.1 32）。
 
 5. ~~**Cook 阶段 flatten**~~ —— **已落地（2026-10-26）**。场景里的 GameObject 树本来就是实例化 + 覆盖后的实体（`PrefabSceneBinding` 保存的就是它），所以 flatten = 去掉簿记对象，不需要重新展开。`Editor/Build/SceneCook.{h,cpp}`：`CookSceneFile` 去掉所有 `kTypeIsEditorOnly` 类型的对象，并裁掉只被它们引用的外部引用（源 `.prefab`），其余对象里的外部引用索引随之重编号；指向被删对象的引用置空并计数。纯文本层（`ZYaml::StripObjectsFromGraph`），不 Produce 对象，编辑器里开着同一个场景时打包也不受影响。`AssetBundleBuilder` 对 `.scene` 在源文件比烘焙副本新时重烘焙到 `Intermediate/Cooked/<平台>/` 并打包烘焙副本。只处理 YAML 场景；二进制关卡原样拷贝并告警。
    - 顺带修：`REGISTER_CLASS_TRAITS(kTypeIsEditorOnly)` 以前是**死元数据**——`IMPLEMENT_REGISTER_CLASS` 只把 `kTypeIsAbstract` 传进运行时 `Type`。现在 `Type::isEditorOnly` / `IsEditorOnly()`（末位成员带默认值，既有的位置初始化列表不受影响）。
@@ -689,6 +689,20 @@ public:
     undo/redo 永不销毁组件（被摘下的先停靠、回滚时再挂回）；**结构性 Apply 刻意不入撤销栈**——它改写磁盘上的资产，
     而资产编辑不在撤销栈范围内（与 Unity 一致）。
 
+37. **ZSlate Prefab Inspector 上机（2026-11-05）**：把 `ZSlateInspectorWindow.cpp` 里那段
+    Prefab 按钮树抽成 header-only 的 `EditorWindow/ZSlateInspectorWindow/PrefabOverrideSection.h`，
+    产品 TU 与 `Editor/Prefab/Test/ZSlateInspectorSectionTests.cpp` 编同一份
+    `AppendPrefabOverrideSection()`；只把 actions（EditorUndo / PrefabOverrideModel /
+    `m_ForceRebuild`）注入给共享构建器。测试走真实 `SWidget::Paint()` +
+    `FSlateRecordingRenderer` + `SlateInputRouter` 鼠标注入，**53 checks / 0 failures**
+    （ctest #112），覆盖 `can_apply` 门控、结构行只给 Revert、按钮标签落在背景 quad 内、
+    每个按钮点得到且回调带对 (target, path)、点完重建后旧按钮坐标失效。
+    `scripts/verify_zslate_inspector_e2e.py` 做接线静态检查 + 两处源码变异负向对照
+    （can_apply 门控转红 3 条、OnClicked 接线转红 12 条）+ 还原复验。
+    详见下面「验证状态（2026-11-05，第六轮：ZSlate 上机）」。
+    注意：这是 CPU 侧真实绘制与命中链路，**不是 GPU 屏幕像素**；`CacheDesiredSize()`
+    必须在 `Paint()` 前调，否则 `SBoxPanel` 拿到全 0 的 desired size，rect 全部退化成假绿。
+
 **验证状态（2026-11-05，P26）**：`PrefabEndToEndSmokeTest` 新增 P26，把
 `SyncFieldOverride`（Inspector 字段提交，`ZSlateInspectorWindow.cpp:766/879`）→ 单行
 `ApplyField`（按钮 3426）→ `ApplyAll`（按钮 3377）→ `Level::save()` →
@@ -701,9 +715,38 @@ public:
 `CreatePhysicsScene` 处直接返回 false）；Emscripten 轨没有 Jolt job system，
 条件编译跳过这一步，只跑对象图重开。
 
-**仍未上机**：ZSlate 的实际按钮渲染与鼠标操作——结构行的按钮、`can_apply` 的
-显隐、蓝色标签依旧只有 `-fsyntax-only`。P26 验证的是 Inspector 调用的那组
-**逻辑入口**，不是像素与交互；这部分仍需一次真实编辑器操作确认。
+**验证状态（2026-11-05，第六轮：ZSlate 上机）**：按钮渲染与鼠标操作已上机。
+做法是把 `ZSlateInspectorWindow.cpp` 里那段 Prefab 按钮树抽成 header-only 的
+`EditorWindow/ZSlateInspectorWindow/PrefabOverrideSection.h`，产品 TU 与
+`Editor/Prefab/Test/ZSlateInspectorSectionTests.cpp` **编译同一份**
+`AppendPrefabOverrideSection()`；产品只注入 `PrefabOverrideSectionActions`
+（EditorUndo / PrefabOverrideModel / m_ForceRebuild），测试注入记录调用的假模型。
+测试用 `FSlateRecordingRenderer` 走真实 `SWidget::Paint()`（先 `CacheDesiredSize()`，
+否则 `SBoxPanel::ArrangeChildren` 看到的全是 0 尺寸），再用 `SlateInputRouter::ProcessMouse`
+在同一坐标发 press + release，由 `SButton::OnMouseButtonUp` 的
+`m_CachedGeometry.IsUnderLocation()` 决定是否触发 `OnClicked`。
+不用截图：编辑器的 DXGI flip-model swapchain 给 GDI/PrintWindow 的是空白图。
+
+实测 **53 checks / 0 failures**（`ctest` #112，0.06s）：
+* 结构 / 可见性：`Prefab  <源>  N overrides` 头部、路径与
+  `(added component)` / `(removed component)` 标签、每个按钮标签都落在真实
+  背景 quad 内、clip 栈平衡；
+* `can_apply` 门控：纯结构覆盖（普通 prefab）不显示 Apply All、每行只有 Revert；
+  混入一条可 Apply 属性行后 Apply All 出现但结构行仍无 Apply；
+* 交互：Apply All / Revert All / 每行 Revert / 每行 Apply 各自触发正确回调并带上
+  正确的 (target, path)，点标签或点画面外不触发任何回调，结构行走
+  `revert_structural_row` 而非 `revert_field`；
+* 状态变化：Apply All 清空覆盖后按 `m_ForceRebuild` 重建，按钮消失、旧坐标失效。
+
+`scripts/verify_zslate_inspector_e2e.py` 另做三层防假绿：① 静态检查产品 TU
+确实 include 共享头并调用 `AppendPrefabOverrideSection`，且不存在第二份按钮树；
+② 两处**源码变异**负向对照——`if (r.can_apply)` 改 `if (true)` 转红 3 条、
+`button->OnClicked = std::move(on_click)` 改 `nullptr` 转红 12 条；③ 还原后重建
+再跑一遍 53/53。`ZEditor` 目标编译通过，P26（ctest #113）仍 Passed。
+
+**仍未做**：GPU framebuffer 上的真实像素（颜色 / 字体 / 抗锯齿 / DPI 缩放观感）——
+本轮验证的是 CPU 侧真实绘制与命中链路，不是屏幕像素；此外 P24 普通 prefab 的
+**结构性 Apply** 仍是功能缺口（界面按设计只给 Revert）。
 
 
 ---

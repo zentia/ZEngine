@@ -148,3 +148,24 @@ launcher 不等工具跑完，而是边跑边轮询输出目录，所以报告�
 - 完整 dump 可能含账号、聊天、令牌和完整路径，无法脱敏，仅本地保存、ZIP 未加密、不自动上传——只走人工安全渠道发送。
 - 启用成功**不保证**系统一定产生 dump（自定义崩溃处理、自动调试设置或系统策略都可能阻止它），也不用于卡死或正常退出。
 - "选择已有 dump 并打包"不改注册表、不删除或移动原文件，验证后复制打包，报告里记为导入而不是本次运行产生。
+
+## 事故机全量事件与 WATCHDOG dump 取证（研发/客服）
+
+环境报告 ZIP 只含**规则筛选后的脱敏事件**，且**不包含** `C:\Windows\LiveKernelReports\WATCHDOG\*.dmp`。要判定 TDR / 设备丢失诱因，必须回事故机补采。工具包里的 `collect_gpu_incident_winevents.ps1` 就是干这个的，把它拷到事故机，**以管理员 PowerShell 5.1** 运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\collect_gpu_incident_winevents.ps1 -Start "2026-11-24 11:20:00" -End "2026-11-24 11:45:00" -OutDir "C:\Temp\OSGame_GPU_1124"
+```
+
+`-Start/-End` 是**事故机本地时间**；脚本把时区、机器型号、启动时间写进 `machine_info.txt`，用来核对有没有拿错机器。把**整个输出目录**回传：
+
+| 文件 | 内容 |
+|---|---|
+| `events_System_full.csv` / `events_Application_full.csv` | 窗口内**全量**事件（含 Message 原文，不经规则筛选） |
+| `gpu_related_events.txt` | GPU / TDR / WER 关键词命中，带完整 Message |
+| `provider_id_rollup.csv` | Provider/Id 汇总，快速分诊 |
+| `livekernelreports_inventory.csv` | LiveKernelReports / Minidump 全量清单 |
+| `dumps\` + `copied_dumps_sha256.txt` | 窗口 ±6 h 内的 dmp 副本与 SHA256 |
+| `machine_info.txt` / `summary.txt` | 机器身份、时区、各类计数 |
+
+脚本只读系统日志、只**复制**不改动或删除原始 dump。关键词 0 命中**不等于**没有 GPU 错误，需结合时区与通道可读性判断；非管理员可能读不到 WATCHDOG 目录（脚本会提示）。默认窗口来自 2026-11-24 的一次 PC 卡死个案，其它事故用 `-Start/-End` 覆盖。

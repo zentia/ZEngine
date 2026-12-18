@@ -1,3 +1,7 @@
+#if defined(_WIN32)
+    #include <cstdlib>
+#include "Runtime/Function/Render/DLSS/StreamlineIntegration.h"
+#endif
 #include "Runtime/Function/Render/Passes/DX12MainCameraPass.h"
 #include "Runtime/Function/Render/MegaLights/MegaLightsSystem.h"
 
@@ -2631,6 +2635,180 @@ void DX12MainCameraPass::Draw(const std::vector<RenderCallback>& post_ui_callbac
         m_TonemapPass.Draw();
     }
 
+    {
+        static bool s_rp2 = false;
+        if (!s_rp2) { s_rp2 = true; LOG_INFO(ZRender, "DX12MainCameraPass diagnostic: Rp2Ready={} TonemapReady={} FramebufferReady={}", m_Rp2Ready, m_TonemapReady, m_FramebufferResourcesReady); }
+    }
+    // Single switch for the whole D3D12 + DLSS path.
+    const bool dlss_active = std::getenv("ZENGINE_DLSS") != nullptr;
+    // UE-style placement: DLSS upscales the HDR scene color (backup_odd) before
+    // the tonemapper, so color grading / CombineUI produce the final LDR image.
+    const bool dlss_tonemap = std::getenv("ZENGINE_DLSS_TONEMAP") != nullptr;
+
+    // DLSS stage 2: record a diagnostic motion-vector pass before RP2.
+    // The clear value acts as a non-zero placeholder velocity until real
+    // per-object velocity (prev view-projection) is wired in stage 3.
+    if ((dlss_active || std::getenv("ZENGINE_DLSS_MVEC") != nullptr) &&
+        m_FramebufferResources.getMotionVectorRenderPass() != nullptr &&
+        m_FramebufferResources.getMotionVectorFramebuffer() != nullptr)
+    {
+        RHIRenderPassBeginInfo begin_info {};
+        begin_info.sType = RHI_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        begin_info.renderPass = m_FramebufferResources.getMotionVectorRenderPass();
+        begin_info.framebuffer = m_FramebufferResources.getMotionVectorFramebuffer();
+        begin_info.renderArea.offset = {0, 0};
+        begin_info.renderArea.extent = m_Rhi->GetSwapchainInfo().extent;
+#if defined(_WIN32)
+        uint32_t rw = 0, rh = 0;
+        if (ZEngine::DLSS::GetDLSSRenderExtent(rw, rh))
+        {
+            begin_info.renderArea.extent = RHIExtent2D{rw, rh};
+        }
+#endif
+        RHIClearValue clear_value {};
+        clear_value.color = {{0.01f, 0.02f, 0.0f, 0.0f}};
+        begin_info.clearValueCount = 1;
+        begin_info.pClearValues = &clear_value;
+        m_Rhi->CmdBeginRenderPassPFN(m_Rhi->GetCurrentCommandBuffer(), &begin_info,
+                                     RHI_SUBPASS_CONTENTS_INLINE);
+        m_Rhi->CmdEndRenderPassPFN(m_Rhi->GetCurrentCommandBuffer());
+        {
+            static bool s_logged = false;
+            if (!s_logged)
+            {
+                s_logged = true;
+                LOG_INFO(ZRender, "DX12 DLSS motion-vector pass: {}x{} clear=(0.01,0.02)",
+                         begin_info.renderArea.extent.width, begin_info.renderArea.extent.height);
+            }
+        }
+    }
+
+    // DLSS stage 3: set common constants and tag DLSS resources for this frame.
+    if (dlss_active || std::getenv("ZENGINE_DLSS_TAG") != nullptr)
+    {
+        auto* dx12_rhi = dynamic_cast<DX12RHI*>(m_Rhi);
+        auto* depth_view = static_cast<DX12ImageView*>(m_Rhi->GetDepthImageInfo().depth_image_view);
+        auto* depth_image = depth_view != nullptr ? depth_view->getImage() : nullptr;
+        auto* mvec_image = static_cast<DX12Image*>(m_FramebufferResources.getMotionVectorImage());
+        auto* color_in = static_cast<DX12Image*>(
+            m_FramebufferResources.getAttachmentImage(_main_camera_pass_backup_buffer_odd));
+        // DLSS SR writes its output through a UAV, which a DXGI backbuffer
+        // cannot provide. Use the dedicated UAV-capable output image on the
+        // full path; keep the backbuffer only for standalone tag/evaluate
+        // diagnostics (where StreamlineIntegration refuses to call NGX).
+        auto* dlss_output = static_cast<DX12Image*>(m_FramebufferResources.getDlssOutputImage());
+        void* color_out = nullptr;
+        if (dlss_tonemap && dlss_active && dx12_rhi != nullptr &&
+            dlss_output != nullptr && dlss_output->getResource() != nullptr)
+        {
+            // Dedicated HDR UAV image is the DLSS output; color grading reads
+            // it (its in_color descriptor is redirected in MainCameraRp2Pass).
+            // Never the same texture as color_in -- NGX would read and write it.
+            color_out = dlss_output->getResource();
+            dx12_rhi->setDlssOutputResource(dlss_output->getResource());
+            dx12_rhi->setDlssSceneColorResource(color_in != nullptr ? color_in->getResource() : nullptr);
+            dx12_rhi->TransitionImage(dlss_output, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        }
+        else if (dlss_active && dx12_rhi != nullptr && dlss_output != nullptr &&
+            dlss_output->getResource() != nullptr)
+        {
+            color_out = dlss_output->getResource();
+            dx12_rhi->setDlssOutputResource(dlss_output->getResource());
+            // CreateImage leaves the resource in COMMON; SL trusts the tagged
+            // state and will not insert a barrier before NGX writes through the
+            // UAV, so align the real D3D12 state with the tag on the engine list.
+            dx12_rhi->TransitionImage(dlss_output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        }
+        else
+        {
+            color_out = dx12_rhi != nullptr ? dx12_rhi->getCurrentBackBufferResource() : nullptr;
+            if (dx12_rhi != nullptr) dx12_rhi->setDlssOutputResource(nullptr);
+        }
+        uint32_t rw = m_Rhi->GetSwapchainInfo().extent.width;
+        uint32_t rh = m_Rhi->GetSwapchainInfo().extent.height;
+#if defined(_WIN32)
+        uint32_t dlss_w = 0, dlss_h = 0;
+        if (ZEngine::DLSS::GetDLSSRenderExtent(dlss_w, dlss_h)) { rw = dlss_w; rh = dlss_h; }
+#endif
+        {
+            static bool s_logged = false;
+            if (!s_logged)
+            {
+                s_logged = true;
+                LOG_INFO(ZRender, "DX12 DLSS tag guards: rhi={} depth={} mvec={} in={} out={} cmd={}",
+                         (void*)dx12_rhi, (void*)depth_image, (void*)mvec_image,
+                         (void*)color_in, (void*)color_out,
+                         dx12_rhi != nullptr ? (void*)dx12_rhi->getCurrentCommandList() : nullptr);
+            }
+        }
+        if (dx12_rhi != nullptr && depth_image != nullptr && mvec_image != nullptr &&
+            color_in != nullptr && color_out != nullptr)
+        {
+            // Real RenderCamera matrices/jitter (env-gated A/B). Without it
+            // StreamlineIntegration falls back to a legal static-camera
+            // projection, which is stable but gives DLSS no temporal data.
+            ZEngine::DLSS::CameraFrameInfo camera_info {};
+            if (std::getenv("ZENGINE_DLSS_STATIC_CAMERA") == nullptr)
+            {
+                if (const auto camera = GET_SYSTEM(RenderSystem)->GetCamera(ViewportType::scene))
+                {
+                    const Matrix4x4 proj = camera->GetProjectionMatrixNoJitter();
+                    for (int r = 0; r < 4; ++r)
+                        for (int c = 0; c < 4; ++c)
+                            camera_info.viewToClip[r * 4 + c] = proj.m_Mat[r][c];
+                    const Vector3 pos = camera->position();
+                    const Vector3 up = camera->up();
+                    const Vector3 right = camera->right();
+                    const Vector3 fwd = camera->forward();
+                    camera_info.cameraPos[0] = pos.x; camera_info.cameraPos[1] = pos.y; camera_info.cameraPos[2] = pos.z;
+                    camera_info.cameraUp[0] = up.x; camera_info.cameraUp[1] = up.y; camera_info.cameraUp[2] = up.z;
+                    camera_info.cameraRight[0] = right.x; camera_info.cameraRight[1] = right.y; camera_info.cameraRight[2] = right.z;
+                    camera_info.cameraFwd[0] = fwd.x; camera_info.cameraFwd[1] = fwd.y; camera_info.cameraFwd[2] = fwd.z;
+                    const Vector2 jitter = camera->GetTaaJitter();
+                    camera_info.jitterNdc[0] = jitter.x;
+                    camera_info.jitterNdc[1] = jitter.y;
+                    // Zero-to-one depth projection: A = far/(near-far), B = near*far/(near-far).
+                    const float A = proj.m_Mat[2][2], B = proj.m_Mat[2][3];
+                    if (std::fabs(A) > 1e-6f) camera_info.nearPlane = B / A;
+                    if (std::fabs(A + 1.0f) > 1e-6f) camera_info.farPlane = B / (A + 1.0f);
+                    const Vector2 fov = camera->getFOV();
+                    camera_info.fovYRadians = fov.y * 3.14159265f / 180.0f;
+                    camera_info.aspectRatio = camera->getAspect() > 0.0f
+                                                  ? camera->getAspect()
+                                                  : static_cast<float>(rw) / rh;
+                    camera_info.valid = true;
+                }
+            }
+            ZEngine::DLSS::TagDLSSFrame(
+                dx12_rhi->getCurrentCommandList(),
+                depth_image->getResource(), mvec_image->getResource(),
+                color_in->getResource(), color_out,
+                rw, rh,
+                m_Rhi->GetSwapchainInfo().extent.width,
+                m_Rhi->GetSwapchainInfo().extent.height,
+                &camera_info);
+        }
+    }
+
+    // UE-style DLSS placement: feed the previous frame's upscaled HDR image
+    // into color grading's input right before RP2 -- after RP1 has finished
+    // writing backup_odd, so the copy cannot be overwritten this frame and
+    // the existing per-frame SRV descriptor keeps pointing at backup_odd.
+    if (dlss_tonemap && dlss_active && std::getenv("ZENGINE_DLSS_NO_EVALUATE") == nullptr)
+    {
+        auto* out_image = static_cast<DX12Image*>(m_FramebufferResources.getDlssOutputImage());
+        auto* scene_color = static_cast<DX12Image*>(
+            m_FramebufferResources.getAttachmentImage(_main_camera_pass_backup_buffer_odd));
+        if (out_image != nullptr && scene_color != nullptr)
+        {
+            const RHIExtent2D extent = m_Rhi->GetSwapchainInfo().extent;
+            m_Rhi->CmdCopyImageToImage(m_Rhi->GetCurrentCommandBuffer(),
+                                       out_image, RHI_IMAGE_ASPECT_COLOR_BIT,
+                                       scene_color, RHI_IMAGE_ASPECT_COLOR_BIT,
+                                       extent.width, extent.height);
+        }
+    }
+
     if (m_Rp2Ready)
     {
         uint32_t swapchain_index = 0;
@@ -2648,6 +2826,59 @@ void DX12MainCameraPass::Draw(const std::vector<RenderCallback>& post_ui_callbac
         else
         {
             m_Rp2Pass.DrawRP2(swapchain_index, {});
+        }
+    }
+
+    // SDK-recommended in-frame placement: evaluate on the host's own render
+    // command list (the same list slSetTagForFrame used), after RP2/CombineUI.
+    // Env-gated as ZENGINE_DLSS_INLINE so it can be compared with the dedicated
+    // diagnostic list without disturbing the stable ZENGINE_DLSS=1 path.
+    if (dlss_active &&
+        std::getenv("ZENGINE_DLSS_NO_EVALUATE") == nullptr &&
+        m_FramebufferResources.getDlssOutputImage() != nullptr)
+    {
+        auto* dx12_rhi = dynamic_cast<DX12RHI*>(m_Rhi);
+        if (dx12_rhi != nullptr)
+        {
+            if (dlss_tonemap)
+            {
+                // Color grading (earlier this frame) consumed the previous
+                // frame's upscaled HDR image; evaluate now writes the next
+                // one. Keep the frame list open so SubmitRendering can finish
+                // swapchain state, capture and Close normally.
+                // SL transitions the tagged output to UAV for NGX and restores
+                // the declared PSR state afterwards. The next frame copies it
+                // into backup_odd before color grading; the frame list stays
+                // open for SubmitRendering's normal close and capture.
+                ZEngine::DLSS::EvaluateDLSS(dx12_rhi->getCurrentCommandList());
+            }
+            else
+            {
+                // SL takes over the frame list, so SubmitRendering can no longer
+                // record barriers on it. Finish the swapchain transition here.
+                dx12_rhi->TransitionSwapchainBuffer(dx12_rhi->getCurrentBackBufferIndex(),
+                                                    D3D12_RESOURCE_STATE_PRESENT);
+                if (ZEngine::DLSS::EvaluateDLSS(dx12_rhi->getCurrentCommandList()))
+                {
+                    dx12_rhi->setCommandListClosedByDLSS(true);
+                    dx12_rhi->setDlssEvaluatedInline(true);
+                }
+            }
+        }
+    }
+
+    // DLSS stage 4: inject the DLSS SR upscale at the RP2 upscale point,
+    // after Combine UI has finished so the swapchain backbuffer is the output.
+    if (std::getenv("ZENGINE_DLSS_EVALUATE") != nullptr &&
+        !dlss_active && std::getenv("ZENGINE_DLSS_EVALUATE_AT_SUBMIT") == nullptr)
+    {
+        auto* dx12_rhi = dynamic_cast<DX12RHI*>(m_Rhi);
+        if (dx12_rhi != nullptr)
+        {
+            if (ZEngine::DLSS::EvaluateDLSS(dx12_rhi->getCurrentCommandList()))
+            {
+                dx12_rhi->setCommandListClosedByDLSS(true);
+            }
         }
     }
 

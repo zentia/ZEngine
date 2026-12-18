@@ -169,3 +169,56 @@ if(ZENGINE_BUILD_UMG_ANCHOR_SMOKE_TEST)
 
     message(STATUS "Configured UMG anchor smoke-test target: UMGAnchorSmokeTest")
 endif()
+
+# =====================================================================
+# UMG widget data-binding chain smoke test (M0 vertical-slice gate).
+# ---------------------------------------------------------------------
+# Verifies the widget SEMANTICS layer (unlike the four header-only cores
+# above): UButton named-event wiring (OnClickEvent -> registry -> game
+# handler), UTextBlock::SetText sync, UScrollBox child build + layout +
+# scroll clamping, UProgressBar value sync, and property-bag round-trip.
+# Links ZRuntime (GetUMGEventRegistry singleton + the ZSlate library both
+# live in ZRuntime); headless, no RHI/window involved.
+#
+#   cmake -B build -DZENGINE_BUILD_UMG_WIDGET_BINDING_SMOKE_TEST=ON
+#   cmake --build build --target UMGWidgetBindingSmokeTest --config Release
+# =====================================================================
+
+option(ZENGINE_BUILD_UMG_WIDGET_BINDING_SMOKE_TEST
+       "Build the UMG widget data-binding chain smoke-test executable"
+       OFF)
+
+if(ZENGINE_BUILD_UMG_WIDGET_BINDING_SMOKE_TEST)
+
+    add_executable(UMGWidgetBindingSmokeTest UMGWidgetBindingSmokeTest.cpp)
+
+    set_target_properties(UMGWidgetBindingSmokeTest PROPERTIES
+        CXX_STANDARD 23
+        FOLDER "Engine/Tests"
+    )
+
+    # Links ZRuntime for the UMG/ZSlate implementation (registry singleton
+    # in UMGDelegates.cpp, Slate widget classes, engine math). Same pattern
+    # as the AI layer smoke tests. ZSlate headers live in the standalone
+    # submodule, so its include root is added explicitly.
+    target_link_libraries(UMGWidgetBindingSmokeTest PRIVATE ZRuntime)
+    target_include_directories(UMGWidgetBindingSmokeTest PRIVATE
+        ${ENGINE_ROOT_DIR}/Source
+        ${ENGINE_ROOT_DIR}/Libraries/ZSlate/include
+    )
+
+    if(TARGET ZEnginePCH)
+        target_link_libraries(UMGWidgetBindingSmokeTest PRIVATE ZEnginePCH)
+        target_include_directories(UMGWidgetBindingSmokeTest PRIVATE ${ENGINE_ROOT_DIR}/Source/CommonPCH)
+        add_dependencies(UMGWidgetBindingSmokeTest ZEnginePCH)
+        target_precompile_headers(UMGWidgetBindingSmokeTest REUSE_FROM ZEnginePCH)
+    endif()
+
+    if(MSVC)
+        target_compile_options(UMGWidgetBindingSmokeTest PRIVATE /W4)
+    endif()
+
+    add_test(NAME UMGWidgetBindingSmokeTest COMMAND UMGWidgetBindingSmokeTest)
+
+    message(STATUS "Configured UMG widget binding smoke-test target: UMGWidgetBindingSmokeTest")
+endif()

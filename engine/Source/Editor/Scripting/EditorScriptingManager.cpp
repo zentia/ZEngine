@@ -1,6 +1,7 @@
 #include "EditorScriptingManager.h"
 
 #include "Editor/Scripting/EditorScriptHooks.h"
+#include "Editor/Scripting/EditorScriptWindowRegistry.h"
 #include "Runtime/Core/Base/SystemRegistry.h"
 #include "Runtime/Project/ProjectInfo.h"
 #include "Runtime/Resource/Config/ConfigManager.h"
@@ -160,4 +161,8 @@ void EditorScriptingManager::Shutdown()
     // destroyed env -- Invoke() would refuse, but the UI would be lying about
     // what the editor can do.
     EditorScriptHooks::Clear();
+    // Runtime-registered script windows belong to this VM too: drop them (and
+    // their dock panels) so a reloaded script layer does not inherit windows
+    // whose handlers point at a destroyed VM.
+    EditorScriptWindowRegistry::Clear();
 }

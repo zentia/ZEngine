@@ -17,6 +17,9 @@
 //
 // 注意：改这里会同时影响 Vulkan / DX12 / Metal 三个后端，别只在一边验证。
 
+#if defined(_WIN32)
+    #include "Runtime/Function/Render/DLSS/StreamlineIntegration.h"
+#endif
 #include "Runtime/Function/Render/RenderResource.h"
 
 #include "Runtime/Core/Base/Macro.h"
@@ -105,7 +108,16 @@ void RenderResource::UpdatePerFrameBuffer(std::shared_ptr<RenderScene> render_sc
             if (RHI* rhi = GET_SYSTEM(RHI))
             {
                 const RHIExtent2D& extent = rhi->GetSwapchainInfo().extent;
-                camera->AdvanceTaaJitter(extent.width, extent.height);
+                uint32_t jitter_width = extent.width, jitter_height = extent.height;
+#if defined(_WIN32)
+                uint32_t dlss_w = 0, dlss_h = 0;
+                if (ZEngine::DLSS::GetDLSSRenderExtent(dlss_w, dlss_h))
+                {
+                    jitter_width = dlss_w;
+                    jitter_height = dlss_h;
+                }
+#endif
+                camera->AdvanceTaaJitter(jitter_width, jitter_height);
             }
         }
     }

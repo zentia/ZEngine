@@ -1,7 +1,10 @@
 #include "BufferedCacheWriter.h"
 
 #include "CachedWriter.h"
+#include "Runtime/Core/Base/TemporaryDirectory.h"
+#include "Runtime/Core/Log/LogSystem.h"
 
+#include <algorithm>
 #include <atomic>
 
 BufferedCacheWriter::BufferedCacheWriter(size_t cacheLimit)
@@ -77,9 +80,23 @@ void BufferedCacheWriter::FlushToDisk()
     {
         static std::atomic<uint64_t> tempFileCounter{0};
         const uint64_t id = tempFileCounter.fetch_add(1, std::memory_order_relaxed);
-        m_TempPath = std::filesystem::temp_directory_path() /
-                     ("zengine_serialize_" + std::to_string(id) + ".tmp");
-        m_File.Open(m_TempPath, kReadWritePermission, kNormalBehavior);
+        // Android/OHOS have no /tmp and TMPDIR may be set to an invalid path by the
+        // host process (observed: " /tmp"). The throwing temp_directory_path() overload
+        // escapes as std::terminate -> SIGABRT, so use the error_code-based helper and
+        // bail out (with a log) instead of writing to an unusable location.
+        const std::filesystem::path temp_dir = ZTemp::GetWritableTempDirectory();
+        if (temp_dir.empty())
+        {
+            LOG_ERROR(ZEngine, "BufferedCacheWriter::FlushToDisk: no writable temp directory (TMPDIR may be invalid); disk spill disabled");
+            return;
+        }
+        m_TempPath = temp_dir / ("zengine_serialize_" + std::to_string(id) + ".tmp");
+        if (!m_File.Open(m_TempPath, kReadWritePermission, kNormalBehavior))
+        {
+            LOG_ERROR(ZEngine, "BufferedCacheWriter::FlushToDisk: cannot open '{}'; disk spill disabled", m_TempPath.generic_string());
+            m_TempPath.clear();
+            return;
+        }
     }
 
     m_BlockOnDisk++;
@@ -106,7 +123,11 @@ void BufferedCacheWriter::WriteAndClose(CachedWriter& writer)
         }
     }
 
-    writer.Write(m_Memory.data(), m_Size - m_BlockOnDisk * GetCacheSize());
+    // Disk spill can be disabled at runtime (invalid TMPDIR / unwritable cache dir),
+    // in which case the tail must stay within the in-memory block.
+    const size_t written_on_disk = m_BlockOnDisk * GetCacheSize();
+    const size_t tail = m_Size > written_on_disk ? std::min(m_Size - written_on_disk, m_Memory.size()) : 0;
+    writer.Write(m_Memory.data(), tail);
 
     Reset();
 }

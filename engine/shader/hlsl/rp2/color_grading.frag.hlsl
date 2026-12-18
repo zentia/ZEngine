@@ -41,7 +41,10 @@ float3 ApplySRGBGamma(float3 linearColor)
 
 float4 main(PSInput input) : SV_TARGET
 {
-    float4 hdr = in_color.Sample(in_color_sampler, input.uv);
+    // DX12: the s0 sampler descriptor in this layout yields zero for Sample().
+    // Use Load() with the pixel coordinate instead, matching the RP1 shaders
+    // (deferred_lighting.frag.hlsl) which already read G-buffers this way.
+    float4 hdr = in_color.Load(int3(input.position.xy, 0));
 
     // Exposure (tunable).
     float3 exposed = hdr.rgb * kExposure;

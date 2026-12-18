@@ -54,6 +54,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -259,10 +260,50 @@ namespace
         f.write(kHelloModule, static_cast<std::streamsize>(sizeof(kHelloModule) - 1));
         return f.good();
     }
+
+    /// 同 UnityParitySmokeTest.cpp / ScriptComponentSmokeTest.cpp 的
+    /// EnsureWritableTempDir：Low IL 进程写不了系统 %TEMP%，模块目录必须落到
+    /// 可写处，否则 G1 恒红、基线 rc=1。见 doc/MUTATION_HARNESS_BASELINE.md §10。
+    void EnsureWritableTempDir(const char* argv0)
+    {
+        namespace fs = std::filesystem;
+        const fs::path temp = fs::temp_directory_path();
+        const fs::path probe = temp / "zengine_smoke_tmp_probe.tmp";
+        {
+            std::ofstream out(probe, std::ios::binary);
+            if (out)
+            {
+                out.close();
+                std::error_code ignored;
+                fs::remove(probe, ignored);
+                return;
+            }
+        }
+
+        std::error_code ec;
+        fs::path fallback = fs::absolute(argv0, ec).parent_path() / "_smoke_tmp";
+        if (ec)
+        {
+            fallback = fs::current_path(ec) / "_smoke_tmp";
+        }
+        fs::create_directories(fallback, ec);
+        const std::string value = fallback.string();
+#if defined(_MSC_VER)
+        _putenv_s("TMP", value.c_str());
+        _putenv_s("TEMP", value.c_str());
+#else
+        setenv("TMPDIR", value.c_str(), 1);
+#endif
+        std::printf("[smoke] system temp is not writable; using %s\n", value.c_str());
+    }
 }  // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    (void)argc;
+    // 必须赶在 G 组之前：WriteTempModule() 建在 temp_directory_path() 下。
+    EnsureWritableTempDir(argv[0]);
+
     std::printf("=== 脚本 VM 端到端冒烟测试 ===\n\n");
 
     // -----------------------------------------------------------------------

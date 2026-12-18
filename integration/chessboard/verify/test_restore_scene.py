@@ -124,10 +124,24 @@ class FbxMetaTests(unittest.TestCase):
         path = self._write()
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
-        # 现网 FBX 用 fileIdsGeneration:2（Unity 按内容哈希生成 mesh fileID）
-        self.assertIn("fileIdsGeneration: 2", text)
-        self.assertIn("bakeAxisConversion: 0", text)
+        # 离线生成的场景必须用老式 fileIDToRecycleName，mesh fileID 固定 4300000，
+        # 场景里 m_Mesh {fileID: 4300000, type: 3} 才能对上。
+        # 新式 fileIdsGeneration:2 会让 Unity 按内容哈希生成 64 位 fileID，离线无法预测。
+        self.assertNotIn("fileIdsGeneration", text)
+        self.assertIn("serializedVersion: 20", text)
+        self.assertIn("4300000: node_0", text)
         self.assertIn("tangentImportMode: 3", text)
+
+    def test_fbx_meta_multiple_meshes_sequence_fileids(self) -> None:
+        path = os.path.join(self._tmp, "_multi.fbx.meta")
+        rs.write_fbx_meta(path, "0" * 32, ["node_0_part00", "node_0_part01", "node_0_part02"])
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        # 超 65k 顶点拆分：fileID 按 4300000+N 序列递增，可离线预测
+        self.assertIn("4300000: node_0_part00", text)
+        self.assertIn("4300001: node_0_part01", text)
+        self.assertIn("4300002: node_0_part02", text)
+        self.assertNotIn("fileIdsGeneration", text)
 
     def test_fbx_guid_differs_from_asset_guid(self) -> None:
         import hashlib

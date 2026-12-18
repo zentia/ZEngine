@@ -1,0 +1,202 @@
+{
+  "schema": "zengine.threejs-port.ir/v2",
+  "meta": {
+    "coordinate_transform": "three.js Y-up RHS -> ZEngine Z-up RHS; R=180deg about (0,1,1)/sqrt2; p=(-x,z,y); det(R)=+1 so winding needs no flip",
+    "coordinate_quat_xyzw": [
+      0.0,
+      0.7071067811865476,
+      0.7071067811865476,
+      0.0
+    ],
+    "scale": 1.0,
+    "asset_prefix": "asset/threejs_port/basic-geometry-cube",
+    "color_mode": "identity",
+    "source_sha256": "cc9398264778794b99dfa58f97ceda6bc2f2dec4dd6a01dd9df8220a177ce72c"
+  },
+  "root": "E:/Engine/ZEngine/build/_threejs_port_real/basic-geometry-cube",
+  "geometries": [
+    {
+      "id": "geo_0",
+      "name": "g0",
+      "gltf": "geometry/g0.gltf",
+      "file": "geometry/g0.mesh.zasset",
+      "source_vertices": 24,
+      "source_indices": 36,
+      "asset": "asset/threejs_port/basic-geometry-cube/geometry/g0.mesh.zasset"
+    }
+  ],
+  "materials": [
+    {
+      "id": "mat_0",
+      "name": "Material_0",
+      "file": "materials/Material_0_0.mat",
+      "shader": "StandardLit",
+      "base_color": [
+        0.20392156862745098,
+        0.596078431372549,
+        0.8588235294117647
+      ],
+      "alpha": 1.0,
+      "metallic": 0.3,
+      "roughness": 0.4,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "is_blend": false,
+      "is_double_sided": false,
+      "asset": "asset/threejs_port/basic-geometry-cube/materials/Material_0_0.mat"
+    }
+  ],
+  "scripts": [],
+  "objects": [
+    {
+      "id": "obj_0",
+      "name": "Scene",
+      "parent": null,
+      "position": [
+        -0.0,
+        0.0,
+        0.0
+      ],
+      "quaternion": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "geometry": null,
+      "material": null
+    },
+    {
+      "id": "obj_1",
+      "name": "Mesh",
+      "parent": "obj_0",
+      "position": [
+        -0.0,
+        0.0,
+        0.0
+      ],
+      "quaternion": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "geometry": "geo_0",
+      "material": "mat_0"
+    },
+    {
+      "id": "obj_2",
+      "name": "DirectionalLight",
+      "parent": "obj_0",
+      "position": [
+        -5.0,
+        5.0,
+        5.0
+      ],
+      "quaternion": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "geometry": null,
+      "material": null,
+      "light": {
+        "kind": "point",
+        "flux": [
+          100.0,
+          100.0,
+          100.0
+        ],
+        "radius": 100.0,
+        "source_color": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "source_intensity": 1.0,
+        "approx": true
+      }
+    },
+    {
+      "name": "Main Camera",
+      "position": [
+        0.005063635626790335,
+        4.9999974359587664,
+        3.061616997868383e-16
+      ],
+      "quaternion": [
+        0.0,
+        0.0,
+        -0.0005063636275958988,
+        0.9999998717979302
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "camera": {
+        "fov": 75.0,
+        "near": 0.1,
+        "far": 1000.0,
+        "mode": "free",
+        "main": true,
+        "source": "three_camera"
+      },
+      "id": "obj_3",
+      "parent": null
+    }
+  ],
+  "global_lighting": {
+    "ambient": [
+      0.5,
+      0.5,
+      0.5
+    ],
+    "directional": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "direction": [
+        0.5773502691896257,
+        -0.5773502691896257,
+        -0.5773502691896257
+      ]
+    },
+    "sky": [
+      0.17254901960784313,
+      0.24313725490196078,
+      0.3137254901960784
+    ]
+  },
+  "warnings": [
+    "AmbientLight has no per-object ZEngine component (LightComponent is Point/Spot only); recorded in lighting.recommended.json for GlobalRenderingRes.",
+    "light 'DirectionalLight': three.js distance=0 means infinite range; clamped to ZEngine radius=100.",
+    "DirectionalLight '?' downgraded to a POINT light: LightComponent only has Point/Spot (LightComponent.h:23-24). For a true directional light, set GlobalRenderingRes.m_DirectionalLight by hand -- see lighting.recommended.json.",
+    "camera near/far are NOT serialized by CameraComponent (CameraComponent.h:114-119); kept in IR only, set them at runtime via SetNearClipPlane/SetFarClipPlane.",
+    "no script_map: animate() must be rewritten as Behaviour.OnUpdate(dt) by hand."
+  ],
+  "protect": [],
+  "scene_file": "main.scene"
+}
