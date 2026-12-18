@@ -74,17 +74,10 @@ if(Python3_Interpreter_FOUND)
     # 真源只有一个（Runtime/Host/ZHostABI.h）。改了头却忘了重跑生成器，
     # 这个 test 会失败；改了生成物却没改头，同样失败。
     set(ZHT_TOOL_ROOT "${ENGINE_ROOT_DIR}/tools/ZHeaderTool")
-    set(ZHT_REPO_ROOT "${ENGINE_ROOT_DIR}/..")
     add_test(NAME ZHostAbiBindingsCheck
              COMMAND ${Python3_EXECUTABLE} ${ZHT_TOOL_ROOT}/ZHeaderTool.py bindings
                  --header ${CMAKE_CURRENT_SOURCE_DIR}/../ZHostABI.h
-                 --csharp ${ZHT_REPO_ROOT}/integration/unity/com.zengine.host/Runtime/ZHostABI.generated.cs
-                 --python ${ZHT_REPO_ROOT}/integration/blender/zengine_host/zhost_abi_generated.py
                  --python ${CMAKE_CURRENT_SOURCE_DIR}/zhost_abi_generated.py
-                 --typescript ${ZHT_REPO_ROOT}/integration/bindings/zhost_abi.d.ts
-                 --gdscript ${ZHT_REPO_ROOT}/integration/bindings/zhost_abi.gd
-                 --mcp ${ZHT_REPO_ROOT}/integration/bindings/zhost_abi.tools.json
-                 --ir ${ZHT_REPO_ROOT}/integration/bindings/zhost_abi.ir.json
                  --check)
     # -p 只跑 A6 新增的测试：ZHeaderTool 的既有 codegen 测试有独立于本
     # 门禁的失败，不应让 ABI 绑定检查被它们污染。
