@@ -658,6 +658,8 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
         {"Copy Workspace Path",   6},
         {"Copy Project Path",    37},
         {"Copy Engine Path",     38},
+        {"Copy SVN Branch",      52},
+        {"Copy Git Branch",      53},
         {"Manage Workspaces...",  7},
     };
 
@@ -787,6 +789,14 @@ inline void BranchesTab::OnBranchRightClick(int32_t index, const ZSlate::Vector2
     case 38: // Copy engine path
         CopyTextToClipboard(item.EnginePath);
         m_StatusLabel->Text = "Copied: " + item.EnginePath;
+        break;
+    case 52: // Copy SVN branch of the project working copy
+        CopyTextToClipboard(item.ProjBranch);
+        m_StatusLabel->Text = "Copied SVN branch: " + item.ProjBranch;
+        break;
+    case 53: // Copy Git branch of the engine repo
+        CopyTextToClipboard(item.EngineBranch);
+        m_StatusLabel->Text = "Copied Git branch: " + item.EngineBranch;
         break;
     }
 }
