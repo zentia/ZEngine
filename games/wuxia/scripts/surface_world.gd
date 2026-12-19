@@ -31,6 +31,8 @@ var daymap: Image
 var rebuild_accum := 0.0
 var first_person := false
 var last_dir := Vector2(0, 1)
+var view_yaw := 0.0
+var view_pitch := 0.0
 var terrain_mat: ShaderMaterial
 var city: Node3D
 
@@ -96,6 +98,11 @@ func set_first_person(v: bool) -> void:
     var hero := surface_player.get_node_or_null("SurfaceHero")
     if hero != null: hero.visible = not v
     print("[WanderingBlade] surface first_person=", v)
+
+# Unbounded yaw/pitch: the camera may look straight up/down and keep rotating.
+func rotate_view(dyaw: float, dpitch: float) -> void:
+    view_yaw += dyaw
+    view_pitch += dpitch
 
 func _load_data() -> void:
     var f := FileAccess.open("res://assets/elevation_lut.json", FileAccess.READ)
@@ -455,13 +462,27 @@ func _process(delta: float) -> void:
         local_pos.y = height_at_local(0.0, 0.0)
         rebuild_accum = 0.0
         rebuild()
-    if dir.length() > 0.05:
-        last_dir = dir.normalized()
     if first_person:
         var eye := local_pos + Vector3(0, 1.7, 0)
-        var fwd := Vector3(last_dir.x, 0, -last_dir.y).normalized()
+        var fwd := Vector3(sin(view_yaw) * cos(view_pitch), sin(view_pitch),
+                           -cos(view_yaw) * cos(view_pitch)).normalized()
+        var fp_up := Vector3(0, 1, 0)
+        if absf(fwd.dot(fp_up)) > 0.98:
+            fp_up = Vector3(0, 0, 1)
         surface_cam.global_position = eye
-        surface_cam.look_at(eye + fwd * 100.0, Vector3(0, 1, 0))
+        surface_cam.look_at(eye + fwd * 100.0, fp_up)
     else:
-        surface_cam.global_position = local_pos + Vector3(0, 22, 16)
-        surface_cam.look_at(local_pos + Vector3(0, 2, 0), Vector3(0, 1, 0))
+        var d := 26.0
+        var off := Vector3(sin(view_yaw) * cos(view_pitch) * d,
+                           sin(view_pitch) * d,
+                           cos(view_yaw) * cos(view_pitch) * d)
+        var cam_pos := local_pos + off
+        # Never let the camera go below the local terrain, no matter the pitch.
+        var ground: float = height_at_local(cam_pos.x, cam_pos.z)
+        cam_pos.y = maxf(cam_pos.y, ground + 2.0)
+        var to_player: Vector3 = (local_pos + Vector3(0, 1.7, 0) - cam_pos).normalized()
+        var up := Vector3(0, 1, 0)
+        if absf(to_player.dot(up)) > 0.98:
+            up = Vector3(0, 0, 1)
+        surface_cam.global_position = cam_pos
+        surface_cam.look_at(local_pos + Vector3(0, 1.7, 0), up)

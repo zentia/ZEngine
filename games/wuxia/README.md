@@ -59,6 +59,10 @@ green biome pixels. Moving 256 m recentres the origin and rebuilds blocks
 (floating origin). 地 toggles this mode vs. the global orbit preview; joystick
 or WASD walks, Shift sprints.
 Recentring uses horizontal travel only (altitude alone must not trigger it).
+View is freely rotatable: single-finger drag or arrow keys apply unbounded
+yaw/pitch (`rotate_view()`), with a 26 m orbit camera in third person and a
+1.7 m eye in first person. Camera height is clamped above the local terrain
+so looking straight up/down never digs underground. + / - switch view modes.
 Zoom is continuous across the scale boundary: from the closest orbit zoom (1.25
 radii) one more zoom-in step — wheel, pinch or + — lands **directly in a
 first-person eye-height (1.7 m) view**, so no separate 地 button is needed to

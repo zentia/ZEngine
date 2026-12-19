@@ -86,6 +86,11 @@ func _input(event: InputEvent) -> void:
         if (director != null and director.orbit_view and _touches.size() == 1
                 and event.index != _joy_index and not _btn_indices.has(event.index)):
             director.rotate_orbit(-event.relative.x * 0.005, -event.relative.y * 0.005)
+        elif (director != null and director.surface_mode and _touches.size() == 1
+                and event.index != _joy_index and not _btn_indices.has(event.index)
+                and director.surface_world != null):
+            director.surface_world.rotate_view(-event.relative.x * 0.005,
+                                               -event.relative.y * 0.005)
 
 func _update_pinch() -> void:
     if _touches.size() != 2:

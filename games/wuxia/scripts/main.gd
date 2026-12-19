@@ -386,6 +386,11 @@ func _input(event: InputEvent) -> void:
         elif event.keycode == KEY_UP: rotate_orbit(0.0, 0.10)
         elif event.keycode == KEY_DOWN: rotate_orbit(0.0, -0.10)
         elif event.keycode == KEY_R: toggle_spin()
+    elif event is InputEventKey and event.pressed and surface_mode and surface_world != null:
+        if event.keycode == KEY_LEFT: surface_world.rotate_view(-0.12, 0.0)
+        elif event.keycode == KEY_RIGHT: surface_world.rotate_view(0.12, 0.0)
+        elif event.keycode == KEY_UP: surface_world.rotate_view(0.0, -0.10)
+        elif event.keycode == KEY_DOWN: surface_world.rotate_view(0.0, 0.10)
     elif event is InputEventMouseButton and event.pressed and (orbit_view or surface_mode):
         if event.button_index == MOUSE_BUTTON_WHEEL_UP:
             zoom_orbit(-0.22)

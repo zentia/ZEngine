@@ -105,8 +105,11 @@ func _process(_delta: float) -> bool:
     var tm: ShaderMaterial = main.surface_world.terrain_mat
     ok = ok and tm != null and tm.get_shader_parameter("detail_tex") != null
     main.surface_world._process(0.016)
-    ok = ok and absf(main.surface_world.surface_cam.global_position.y -
-                     main.surface_world.local_pos.y - 22.0) < 1.0
+    var sc: Camera3D = main.surface_world.surface_cam
+    var sg: float = main.surface_world.height_at_local(sc.global_position.x,
+                                                       sc.global_position.z)
+    ok = ok and sc.global_position.y >= sg + 1.9
+    ok = ok and absf(sc.global_position.distance_to(main.surface_world.local_pos) - 26.0) < 3.0
     main.surface_world._process(0.016)
     ok = ok and main.surface_world.local_pos.y > 100.0
     main.surface_world.set_first_person(true)
@@ -170,6 +173,21 @@ func _process(_delta: float) -> bool:
     ok = ok and sw.local_pos.z < -200.0  # ceremony square south of 太和殿
     ok = ok and absf(sw.height_at_local(0.0, 0.0) -
                      sw.altitude(sw.origin_lon, sw.origin_lat)) < 0.01
+    # Unbounded view rotation, and the camera never goes underground.
+    sw.rotate_view(0.5, 20.0)
+    ok = ok and sw.view_pitch >= 20.0
+    sw._process(0.016)
+    var cam_y: float = sw.surface_cam.global_position.y
+    var g0: float = sw.height_at_local(sw.surface_cam.global_position.x,
+                                       sw.surface_cam.global_position.z)
+    ok = ok and cam_y >= g0 + 1.6
+    sw.set_first_person(false)
+    sw.rotate_view(0.0, 20.0)
+    sw._process(0.016)
+    var cam_y2: float = sw.surface_cam.global_position.y
+    var g1: float = sw.height_at_local(sw.surface_cam.global_position.x,
+                                       sw.surface_cam.global_position.z)
+    ok = ok and cam_y2 >= g1 + 1.9
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,
