@@ -12,6 +12,7 @@ scene graph; the art is authored by AI through headless Blender (bpy scripts in
 | `assets/hero.glb` (detailed wuxia swordsman, 63 meshes / 10 materials) | `art/spec/hero.json` | `art/gen/build_hero.py` |
 | `assets/planet.glb` (1:1 Earth-shaped globe: real elevation relief + 4K daymap, forests, 5 landmarks) | `art/spec/planet.json` | `art/gen/build_planet.py` |
 | `assets/elevation_lut.json` (289x145 elevation lookup baked from `art/elevation.jpg`) | `art/spec/planet.json` | `art/gen/build_planet.py` |
+| `assets/details.glb` (real river centerlines + biome forest trees) | `art/spec/details.json` | `art/gen/build_geo_details.py` |
 | `assets/warden.glb` | `art/spec/warden.json` | `art/gen/build_warden.py` |
 | `assets/courtyard.glb` (small courtyard sample, currently not instanced) | `art/spec/courtyard.json` | `art/gen/build_courtyard.py` |
 | `assets/world.glb` (flat-world predecessor, currently not instanced) | `art/spec/world.json` | `art/gen/build_world.py` |
@@ -33,6 +34,15 @@ is sampled onto a 288x144 lon/lat mesh; `relief_scale=500` exaggerates the
 1:1000 heights so real ranges (Himalaya, Andes, Rockies) and flat sea level are
 visible. `build_planet.py` also writes `elevation_lut.json`, which `main.gd`
 loads for exactly matching ground height.
+`art/rivers.geojson` (Natural Earth 50m river/lake centerlines, 462 features)
+is baked into blue ribbon bands, and forest trees are placed wherever the real
+daymap is green and the elevation is above sea level (8264 trees, 2 merged
+meshes). River width and tree height are exaggerated for visibility.
+
+Scale boundary: geometry is rendered at 1:1000 (R=6371 m stands for 6371 km);
+lon/lat, elevation, rivers, daymap and biome masks are real Earth data. A true
+1:1 metre-scale radius with visible single trees/rivers needs floating-origin
+plus local LOD/clipmap terrain - a separate, much larger effort.
 The surface has smooth normals and a constant sea level; sea/coast/river/lake
 faces use a second `Earth_Ocean` material on the same daymap (roughness 0.22,
 metallic 0.15) for a water-like sheen instead of faceted blue blocks.

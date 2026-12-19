@@ -202,6 +202,11 @@ func _build_world() -> void:
     planet.name = "Planet"
     add_child(planet)
 
+    # Real river centerlines + biome-driven forest trees (same lon/lat frame).
+    var details := (load("res://assets/details.glb") as PackedScene).instantiate()
+    details.name = "GeoDetails"
+    add_child(details)
+
     # Cloud shell: baked RGBA (white + tRNS cloud amount as alpha).
     var clouds := MeshInstance3D.new()
     clouds.name = "Clouds"

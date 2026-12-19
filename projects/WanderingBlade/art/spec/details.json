@@ -1,0 +1,15 @@
+{
+  "schema": "zengine.blender-asset-spec/v1",
+  "name": "WanderingBlade_GeoDetails",
+  "description": "Real river centerlines (Natural Earth 50m) + biome-driven forest trees on the globe.",
+  "river_width": 6.0,
+  "river_step": 1,
+  "tree_height": 8.0,
+  "tree_count": 12000,
+  "palette": {
+    "river": [0.10, 0.45, 0.72, 1.0],
+    "crown": [0.10, 0.30, 0.14, 1.0],
+    "trunk": [0.26, 0.17, 0.11, 1.0]
+  },
+  "export": { "format": "GLB", "apply_modifiers": true }
+}
