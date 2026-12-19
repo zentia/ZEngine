@@ -52,6 +52,11 @@ func _process(_delta: float) -> bool:
     ok = ok and main.orbit_view and main.camera_rig.orbit_view
     main.toggle_orbit()
     ok = ok and not main.orbit_view
+    # Orbit button must toggle exactly once (no duplicate mouse/touch events).
+    var orbit_btn = touch.buttons[6]
+    touch._on_touch(orbit_btn["pos"], true, 10)
+    ok = ok and main.orbit_view
+    touch._on_touch(orbit_btn["pos"], false, 10)
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,

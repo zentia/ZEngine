@@ -50,6 +50,8 @@ On phones a full-screen [scripts/touch_controls.gd](scripts/touch_controls.gd) l
 adds a left virtual joystick and right buttons 击 / 硬 / 软 / 奇 / 气 / 疾 / 瞰 via
 `InputEventScreenTouch` (mouse fallback for desktop). `selftest.gd` simulates
 joystick drags and button presses as an offline gate.
+`emulate_mouse_from_touch` is off (one touch = one ScreenTouch, no duplicate
+mouse event toggling a button twice); buttons highlight gold while held.
 瞰 (or keyboard O) toggles a space orbit view (camera at 2.6 radii looking at
 the globe centre, fog off, far 60000) so the whole textured Earth is visible;
 toggle again to return to the third-person surface view.

@@ -9,7 +9,7 @@ var director
 
 var _joy_index := -1
 var _btn_indices := {}
-var _mouse_down := false
+var pressed_buttons := {}
 var joy_center := Vector2.ZERO
 var joy_radius := 90.0
 var buttons := []
@@ -59,6 +59,8 @@ func _draw() -> void:
     for b in buttons:
         var col: Color = Color(0.78, 0.26, 0.22, 0.72) if b["id"] == "strike" \
             else Color(0.18, 0.24, 0.30, 0.72)
+        if pressed_buttons.has(b["id"]):
+            col = Color(0.95, 0.82, 0.35, 0.92)
         draw_circle(b["pos"], b["r"], col)
 
 func _input(event: InputEvent) -> void:
@@ -66,14 +68,11 @@ func _input(event: InputEvent) -> void:
         _on_touch(event.position, event.pressed, event.index)
     elif event is InputEventScreenDrag and event.index == _joy_index:
         _update_joy(event.position)
-    elif event is InputEventMouseButton:
-        _mouse_down = event.pressed
-        _on_touch(event.position, event.pressed, -2)
-    elif event is InputEventMouseMotion and _mouse_down and _joy_index == -2:
-        _update_joy(event.position)
 
 func _on_touch(pos: Vector2, pressed: bool, index: int) -> void:
     if pressed:
+        if _btn_indices.has(index) or (index == _joy_index and _joy_index != -1):
+            return
         if (pos - joy_center).length() <= joy_radius * 1.3 and _joy_index < 0:
             _joy_index = index
             _update_joy(pos)
@@ -82,6 +81,8 @@ func _on_touch(pos: Vector2, pressed: bool, index: int) -> void:
                 if (pos - b["pos"]).length() <= b["r"] * 1.2:
                     _press(b["id"], true)
                     _btn_indices[index] = b["id"]
+                    pressed_buttons[b["id"]] = true
+                    queue_redraw()
                     break
     else:
         if index == _joy_index:
@@ -89,8 +90,11 @@ func _on_touch(pos: Vector2, pressed: bool, index: int) -> void:
             joystick = Vector2.ZERO
             queue_redraw()
         if _btn_indices.has(index):
-            _press(_btn_indices[index], false)
+            var id: String = _btn_indices[index]
+            _press(id, false)
+            pressed_buttons.erase(id)
             _btn_indices.erase(index)
+            queue_redraw()
 
 func _update_joy(pos: Vector2) -> void:
     var d := pos - joy_center
