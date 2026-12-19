@@ -14,7 +14,6 @@ var joy_center := Vector2.ZERO
 var joy_radius := 90.0
 var buttons := []
 var labels := {}
-var debug_label: Label
 
 func _ready() -> void:
     # _input() receives raw InputEventScreenTouch/Drag regardless of GUI hit
@@ -50,17 +49,7 @@ func _layout() -> void:
             labels[id] = lab
         lab.text = b["label"]
         lab.position = b["pos"] - Vector2(10, 12)
-    if debug_label == null:
-        debug_label = Label.new()
-        add_child(debug_label)
-    debug_label.position = joy_center + Vector2(-70, -joy_radius - 40)
-    _refresh_debug()
     queue_redraw()
-
-func _refresh_debug() -> void:
-    if debug_label != null:
-        debug_label.text = "JOY %.2f,%.2f  TOUCH %d" % \
-            [joystick.x, joystick.y, _btn_indices.size() + (1 if _joy_index != -1 else 0)]
 
 func _draw() -> void:
     draw_circle(joy_center, joy_radius, Color(0.10, 0.12, 0.16, 0.45))
@@ -101,14 +90,12 @@ func _on_touch(pos: Vector2, pressed: bool, index: int) -> void:
         if _btn_indices.has(index):
             _press(_btn_indices[index], false)
             _btn_indices.erase(index)
-    _refresh_debug()
 
 func _update_joy(pos: Vector2) -> void:
     var d := pos - joy_center
     joystick = d / joy_radius
     if joystick.length() > 1.0:
         joystick = joystick.normalized()
-    _refresh_debug()
     queue_redraw()
 
 func _press(id: String, down: bool) -> void:

@@ -1,29 +1,75 @@
 {
   "schema": "zengine.blender-asset-spec/v1",
   "name": "WanderingBlade_Planet",
-  "description": "Spherical wuxia world: UV sphere with lon/lat height field, sea/grass/rock/snow bands and five radially aligned region landmarks.",
-  "units": "meters (render scale 1:6371 of Earth's 6371 km radius)",
+  "description": "Earth-like globe: continents, mountain ridges, rivers, lakes, oceans, forests and radially aligned landmarks.",
+  "units": "meters (render scale 1:1000 of Earth's 6371 km radius)",
   "planet": {
-    "radius": 1000.0,
+    "radius": 6371.0,
     "earth_radius_km": 6371.0,
-    "lon_segments": 72,
-    "lat_segments": 36,
-    "relief_amplitude": 9.0
+    "lon_segments": 144,
+    "lat_segments": 72,
+    "sea_depth": 80.0,
+    "land_base": 18.0,
+    "coast_roughness": 0.12,
+    "tree_height": 40.0
   },
   "palette": {
-    "sea": [0.10, 0.32, 0.52, 1.0],
-    "grass": [0.24, 0.36, 0.20, 1.0],
-    "rock": [0.42, 0.42, 0.40, 1.0],
-    "snow": [0.90, 0.93, 0.97, 1.0],
+    "sea": [0.06, 0.20, 0.42, 1.0],
+    "coast": [0.12, 0.42, 0.60, 1.0],
+    "river": [0.16, 0.55, 0.72, 1.0],
+    "lake": [0.10, 0.40, 0.62, 1.0],
+    "grass": [0.30, 0.42, 0.22, 1.0],
+    "forest": [0.10, 0.26, 0.14, 1.0],
+    "rock": [0.44, 0.42, 0.38, 1.0],
+    "snow": [0.92, 0.95, 0.98, 1.0],
+    "wood": [0.28, 0.18, 0.12, 1.0],
     "pillar": [0.55, 0.13, 0.12, 1.0],
     "roof": [0.18, 0.20, 0.25, 1.0]
   },
+  "continents": [
+    {"lon": 1.30, "lat": 0.75, "rx": 1.55, "ry": 0.62},
+    {"lon": 0.35, "lat": 0.05, "rx": 0.62, "ry": 0.85},
+    {"lon": -1.80, "lat": 0.70, "rx": 0.90, "ry": 0.65},
+    {"lon": -1.05, "lat": -0.35, "rx": 0.45, "ry": 0.80},
+    {"lon": 2.30, "lat": -0.45, "rx": 0.55, "ry": 0.42},
+    {"lon": 0.00, "lat": -1.45, "rx": 3.20, "ry": 0.20},
+    {"lon": -0.75, "lat": 1.25, "rx": 0.35, "ry": 0.25}
+  ],
+  "ridges": [
+    {"lon": 1.45, "lat": 0.50, "wx": 0.50, "wy": 0.12, "amp": 160.0},
+    {"lon": -1.95, "lat": 0.70, "wx": 0.16, "wy": 0.60, "amp": 110.0},
+    {"lon": -1.25, "lat": -0.35, "wx": 0.12, "wy": 0.90, "amp": 130.0},
+    {"lon": 0.15, "lat": 0.80, "wx": 0.25, "wy": 0.12, "amp": 70.0},
+    {"lon": 0.55, "lat": -0.10, "wx": 0.20, "wy": 0.50, "amp": 80.0},
+    {"lon": 1.05, "lat": 0.95, "wx": 0.10, "wy": 0.50, "amp": 50.0}
+  ],
+  "rivers": [
+    [[1.30, 0.55], [1.60, 0.52], [1.90, 0.50]],
+    [[-1.30, -0.10], [-1.10, -0.08], [-0.85, -0.05]],
+    [[0.55, 0.10], [0.50, 0.40], [0.45, 0.62]],
+    [[-1.60, 0.75], [-1.55, 0.50], [-1.50, 0.28]],
+    [[0.70, 1.00], [0.65, 0.80], [0.60, 0.65]]
+  ],
+  "lakes": [
+    {"lon": 0.90, "lat": 0.72, "rx": 0.12, "ry": 0.08},
+    {"lon": -1.50, "lat": 0.82, "rx": 0.09, "ry": 0.05},
+    {"lon": 0.57, "lat": -0.02, "rx": 0.06, "ry": 0.05},
+    {"lon": 1.85, "lat": 0.93, "rx": 0.07, "ry": 0.03}
+  ],
+  "forests": [
+    {"lon": -1.05, "lat": -0.12, "rx": 0.35, "ry": 0.25, "trees": 14},
+    {"lon": 0.40, "lat": 0.00, "rx": 0.25, "ry": 0.20, "trees": 10},
+    {"lon": 1.85, "lat": 0.15, "rx": 0.30, "ry": 0.25, "trees": 12},
+    {"lon": 1.50, "lat": 1.05, "rx": 0.90, "ry": 0.20, "trees": 12},
+    {"lon": 0.30, "lat": 0.95, "rx": 0.50, "ry": 0.20, "trees": 10},
+    {"lon": -1.40, "lat": 0.75, "rx": 0.40, "ry": 0.30, "trees": 12}
+  ],
   "regions": {
-    "MOUNTAIN GATE": [0.0, 0.0],
-    "SNOW RIDGE": [0.2, 1.05],
-    "BAMBOO SEA": [1.2, 0.15],
-    "ANCIENT PAGODA": [-1.6, -0.4],
-    "RIVER FORD": [0.1, -1.15]
+    "MOUNTAIN GATE": [1.90, 0.60],
+    "SNOW RIDGE": [1.50, 1.05],
+    "BAMBOO SEA": [2.00, 0.35],
+    "ANCIENT PAGODA": [1.40, 0.55],
+    "RIVER FORD": [1.85, 0.50]
   },
   "export": { "format": "GLB", "apply_modifiers": true }
 }

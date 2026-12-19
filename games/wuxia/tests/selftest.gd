@@ -26,11 +26,12 @@ func _process(_delta: float) -> bool:
     ok = ok and main.counter("Hard", "Hard") == 1.0
 
     # Spherical navigation: moving along a tangent keeps us on the globe.
-    var moved: Vector3 = main.sphere_move(main.player.position, Vector2(1, 0), 5.0, 1.0)
-    ok = ok and absf(moved.length() - main.PLANET_RADIUS) < 20.0
-    ok = ok and absf(main.planet_height(main.player.position.normalized())) < 20.0
+    var p0: Vector3 = main.player.position
+    var moved: Vector3 = main.sphere_move(p0, Vector2(1, 0), 5.0, 1.0)
+    ok = ok and absf(moved.length() - p0.length()) < 20.0
+    ok = ok and absf(main.planet_height(main.player.position.normalized())) < 250.0
 
-    main.player.position = main.sphere_pos(0.0, 0.0)
+    main.player.position = main.sphere_pos(1.90, 0.60)
     main.technique = "Hard"
     var before: int = int(main.wardens[0].hp)
     main.strike()

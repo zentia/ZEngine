@@ -3,8 +3,8 @@ extends Control
 # 148px equirectangular globe map: lon/lat in radians -> x/y.
 const SIZE := 148.0
 const REGION_MARKERS := [
-    Vector2(0.0, 0.0), Vector2(0.2, 1.05), Vector2(1.2, 0.15),
-    Vector2(-1.6, -0.4), Vector2(0.1, -1.15)
+    Vector2(1.90, 0.60), Vector2(1.50, 1.05), Vector2(2.00, 0.35),
+    Vector2(1.40, 0.55), Vector2(1.85, 0.50)
 ]
 
 var player_ll := Vector2.ZERO

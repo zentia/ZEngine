@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Headless Blender generator for the spherical wuxia world.
+"""Headless Blender generator for the Earth-like wuxia globe.
 
     blender -b --python art/gen/build_planet.py -- \
         --spec art/spec/planet.json --out /sdcard/Download/DSH-Go/planet.glb
 
-Blender is Z-up; the glTF exporter maps (x,y,z) -> (x,z,-y), so Godot reads
+Blender is Z-up; glTF maps (x,y,z) -> (x,z,-y), so Godot reads
 (Godot X,Y,Z) = (Blender x, Blender z, -Blender y).
+All terrain functions here are mirrored by games/wuxia/scripts/main.gd.
 """
 from __future__ import annotations
 
@@ -35,46 +36,95 @@ def material(name, rgba, roughness=0.85):
     return m
 
 
-def planet_h(lon, lat, amp):
-    """Radial relief; must mirror planet_height() in games/wuxia/scripts/main.gd."""
-    c = (math.sin(lon * 3.0 + 1.2) * math.cos(lat * 4.0)
-         + 0.6 * math.sin(lon * 7.0 - 0.4) * math.cos(lat * 9.0)
-         + 0.3 * math.cos(lon * 13.0 + lat * 5.0))
-    return amp * c + 3.0 * math.cos(lat * 14.0 + lon * 3.0)
-
-
 def radial(lon, lat, radius=1.0):
     return Vector((math.cos(lat) * math.cos(lon),
-                   math.cos(lat) * math.sin(lon),
-                   math.sin(lat))) * radius
+                   math.cos(lat) * math.sin(lon), math.sin(lat))) * radius
+
+
+def ellipse_score(lon, lat, e):
+    dlon = (lon - e["lon"]) / e["rx"]
+    dlat = (lat - e["lat"]) / e["ry"]
+    return dlon * dlon + dlat * dlat
+
+
+def continents_score(lon, lat, spec):
+    return min(ellipse_score(lon, lat, e) for e in spec["continents"])
+
+
+def coast_noise(lon, lat, rough):
+    return rough * math.sin(lon * 9.0 + lat * 7.0) + rough * 0.6 * math.sin(lon * 17.0 - lat * 11.0)
+
+
+def planet_h(lon, lat, spec):
+    p = spec["planet"]
+    d = continents_score(lon, lat, spec)
+    if d > 1.0 + coast_noise(lon, lat, p["coast_roughness"]):
+        return -p["sea_depth"] + 8.0 * math.sin(lon * 5.0 + lat * 6.0)
+    h = p["land_base"] * (1.0 - min(d, 1.0)) + 12.0 * math.sin(lon * 6.0) * math.cos(lat * 5.0)
+    for r in spec["ridges"]:
+        dx = (lon - r["lon"]) / r["wx"]
+        dy = (lat - r["lat"]) / r["wy"]
+        h += r["amp"] * math.exp(-(dx * dx + dy * dy))
+    return h
+
+
+def forest_score(lon, lat, spec):
+    return min(ellipse_score(lon, lat, f) for f in spec["forests"])
+
+
+def lake_score(lon, lat, spec):
+    return min(ellipse_score(lon, lat, l) for l in spec["lakes"])
+
+
+def river_dist(lon, lat, spec):
+    best = 99.0
+    for line in spec["rivers"]:
+        for a, b in zip(line, line[1:]):
+            ax, ay = a
+            bx, by = b
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((lon - ax) * dx + (lat - ay) * dy) / (dx * dx + dy * dy + 1e-9)))
+            px, py = ax + t * dx, ay + t * dy
+            best = min(best, math.hypot(lon - px, lat - py))
+    return best
+
+
+def face_band(lon, lat, h, spec):
+    p = spec["planet"]
+    d = continents_score(lon, lat, spec)
+    if d > 1.0 + coast_noise(lon, lat, p["coast_roughness"]):
+        return "coast" if d < 1.18 else "sea"
+    if lake_score(lon, lat, spec) < 1.0:
+        return "lake"
+    if river_dist(lon, lat, spec) < 0.012:
+        return "river"
+    if abs(lat) > 1.25 or h > 110.0:
+        return "snow"
+    if h > 55.0:
+        return "rock"
+    if forest_score(lon, lat, spec) < 1.0:
+        return "forest"
+    return "grass"
 
 
 def build_sphere(spec, mats, root):
     p = spec["planet"]
-    r, nl, na, amp = p["radius"], p["lon_segments"], p["lat_segments"], p["relief_amplitude"]
-    verts, faces_by_band = [], {k: [] for k in ("sea", "grass", "rock", "snow")}
+    r, nl, na = p["radius"], p["lon_segments"], p["lat_segments"]
+    bands = ("sea", "coast", "river", "lake", "grass", "forest", "rock", "snow")
+    verts = []
+    faces_by_band = {k: [] for k in bands}
     for j in range(na + 1):
         lat = -math.pi / 2 + math.pi * j / na
         for i in range(nl + 1):
             lon = -math.pi + 2 * math.pi * i / nl
-            h = planet_h(lon, lat, amp)
-            verts.append(tuple(radial(lon, lat, r + h)))
+            verts.append(tuple(radial(lon, lat, r + planet_h(lon, lat, spec))))
     for j in range(na):
         for i in range(nl):
             a = j * (nl + 1) + i
             b, c, d = a + 1, a + nl + 2, a + nl + 1
             lat = -math.pi / 2 + math.pi * (j + 0.5) / na
             lon = -math.pi + 2 * math.pi * (i + 0.5) / nl
-            h = planet_h(lon, lat, amp)
-            if abs(lat) > 1.05 or h > 11.0:
-                key = "snow"
-            elif h < 0.0:
-                key = "sea"
-            elif h > 6.5:
-                key = "rock"
-            else:
-                key = "grass"
-            faces_by_band[key].append((a, b, c, d))
+            faces_by_band[face_band(lon, lat, planet_h(lon, lat, spec), spec)].append((a, b, c, d))
     for key, faces in faces_by_band.items():
         if not faces:
             continue
@@ -87,25 +137,69 @@ def build_sphere(spec, mats, root):
         o.parent = root
 
 
-def build_landmarks(spec, mats, root):
+def build_forests(spec, mats, root):
+    """All trees merged into two meshes (crowns + trunks), radially aligned."""
     p = spec["planet"]
-    r, amp = p["radius"], p["relief_amplitude"]
+    r, th = p["radius"], p["tree_height"]
+    crown_v, crown_f, trunk_v, trunk_f = [], [], [], []
+    for fi, f in enumerate(spec["forests"]):
+        for k in range(f["trees"]):
+            a = 2 * math.pi * ((k * 7 + fi * 3) % 17) / 17
+            rad = 0.25 + 0.6 * (((k * 5 + fi) % 11) / 11)
+            lon = f["lon"] + f["rx"] * rad * math.cos(a)
+            lat = f["lat"] + f["ry"] * rad * math.sin(a)
+            base = radial(lon, lat, r + planet_h(lon, lat, spec))
+            up = radial(lon, lat)
+            # Local radial frame: two arbitrary tangents.
+            t1 = up.cross(Vector((0, 0, 1))).normalized()
+            if t1.length < 0.001:
+                t1 = up.cross(Vector((1, 0, 0))).normalized()
+            t2 = up.cross(t1).normalized()
+            w = th * 0.22
+            # Trunk: 4-sided column, crown: 4-sided pyramid.
+            def add_ring(vlist, center, radius, n=4):
+                ids = []
+                for q in range(n):
+                    ang = 2 * math.pi * q / n
+                    vlist.append(tuple(center + (t1 * math.cos(ang) + t2 * math.sin(ang)) * radius))
+                    ids.append(len(vlist) - 1)
+                return ids
+            lo = add_ring(trunk_v, base + up * 1.0, w * 0.35)
+            hi = add_ring(trunk_v, base + up * th * 0.45, w * 0.35)
+            for q in range(4):
+                trunk_f.append((lo[q], lo[(q + 1) % 4], hi[(q + 1) % 4], hi[q]))
+            cl = add_ring(crown_v, base + up * th * 0.40, w)
+            cid = len(crown_v)
+            crown_v.append(tuple(base + up * th))
+            for q in range(4):
+                crown_f.append((cl[q], cl[(q + 1) % 4], cid))
+    for name, vs, fs, mat in (("Forest_Crowns", crown_v, crown_f, mats["forest"]),
+                              ("Forest_Trunks", trunk_v, trunk_f, mats["wood"])):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(vs, [], fs)
+        mesh.update()
+        o = bpy.data.objects.new(name, mesh)
+        bpy.context.collection.objects.link(o)
+        o.data.materials.append(mat)
+        o.parent = root
+
+
+def build_landmarks(spec, mats, root):
+    r = spec["planet"]["radius"]
     for name, (lon, lat) in spec["regions"].items():
-        h = planet_h(lon, lat, amp)
         up = radial(lon, lat)
-        base = up * (r + h)
+        base = up * (r + planet_h(lon, lat, spec))
         quat = up.to_track_quat("Z", "Y")
-        # Radially aligned stele + roof-like cap at each region.
-        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=1.6, depth=14.0,
-                                            location=base + up * 7.0)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=18.0, depth=90.0,
+                                            location=base + up * 45.0)
         o = bpy.context.object
         o.name = f"Landmark_{name.replace(' ', '_')}"
         o.rotation_mode = "QUATERNION"
         o.rotation_quaternion = quat
         o.data.materials.append(mats["pillar"])
         o.parent = root
-        bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=3.4, radius2=0.0,
-                                        depth=4.0, location=base + up * 16.0)
+        bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=34.0, radius2=0.0,
+                                        depth=26.0, location=base + up * 103.0)
         cap = bpy.context.object
         cap.name = f"LandmarkCap_{name.replace(' ', '_')}"
         cap.rotation_mode = "QUATERNION"
@@ -120,6 +214,7 @@ def build(spec):
     root = bpy.data.objects.new(spec["name"], None)
     bpy.context.collection.objects.link(root)
     build_sphere(spec, mats, root)
+    build_forests(spec, mats, root)
     build_landmarks(spec, mats, root)
 
 

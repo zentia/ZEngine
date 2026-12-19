@@ -1,17 +1,29 @@
 extends Node3D
 
-# Spherical wuxia world: walk on a real globe (render scale 1:6371 of Earth).
+# Spherical wuxia world: walk on an Earth-like globe (render scale 1:1000).
 # Rules still ported from projects/WanderingBlade/Scripts/BladeDirector.ts.
 
 const STANCES := ["Hard", "Soft", "Odd"]
-const PLANET_RADIUS := 1000.0
+const PLANET_RADIUS := 6371.0
 const EARTH_RADIUS_KM := 6371.0
 # Region anchors in Blender lon/lat (see art/spec/planet.json).
 const REGIONS := {
-    "MOUNTAIN GATE": Vector2(0.0, 0.0), "SNOW RIDGE": Vector2(0.2, 1.05),
-    "BAMBOO SEA": Vector2(1.2, 0.15), "ANCIENT PAGODA": Vector2(-1.6, -0.4),
-    "RIVER FORD": Vector2(0.1, -1.15)
+    "MOUNTAIN GATE": Vector2(1.90, 0.60), "SNOW RIDGE": Vector2(1.50, 1.05),
+    "BAMBOO SEA": Vector2(2.00, 0.35), "ANCIENT PAGODA": Vector2(1.40, 0.55),
+    "RIVER FORD": Vector2(1.85, 0.50)
 }
+# Mirrors art/spec/planet.json: continents (lon,lat,rx,ry), ridges (lon,lat,wx,wy,amp).
+const CONTINENTS := [
+    [1.30, 0.75, 1.55, 0.62], [0.35, 0.05, 0.62, 0.85],
+    [-1.80, 0.70, 0.90, 0.65], [-1.05, -0.35, 0.45, 0.80],
+    [2.30, -0.45, 0.55, 0.42], [0.00, -1.45, 3.20, 0.20],
+    [-0.75, 1.25, 0.35, 0.25]
+]
+const RIDGES := [
+    [1.45, 0.50, 0.50, 0.12, 160.0], [-1.95, 0.70, 0.16, 0.60, 110.0],
+    [-1.25, -0.35, 0.12, 0.90, 130.0], [0.15, 0.80, 0.25, 0.12, 70.0],
+    [0.55, -0.10, 0.20, 0.50, 80.0], [1.05, 0.95, 0.10, 0.50, 50.0]
+]
 
 var hp := 140
 var max_hp := 140
@@ -38,12 +50,31 @@ func _count_nodes(n: Node) -> int:
     return total
 
 # --- spherical navigation -------------------------------------------------
-# Mirrors planet_h() in art/gen/build_planet.py.
+# Mirrors planet_h() in art/gen/build_planet.py (continents + coast noise + ridges).
+func _ellipse(lon: float, lat: float, e: Array) -> float:
+    var dx: float = (lon - float(e[0])) / float(e[2])
+    var dy: float = (lat - float(e[1])) / float(e[3])
+    return dx * dx + dy * dy
+
+func continents_score(lon: float, lat: float) -> float:
+    var best := 99.0
+    for e in CONTINENTS:
+        best = minf(best, _ellipse(lon, lat, e))
+    return best
+
+func coast_noise(lon: float, lat: float) -> float:
+    return 0.12 * sin(lon * 9.0 + lat * 7.0) + 0.072 * sin(lon * 17.0 - lat * 11.0)
+
 func planet_h(lon: float, lat: float) -> float:
-    var c: float = (sin(lon * 3.0 + 1.2) * cos(lat * 4.0)
-                    + 0.6 * sin(lon * 7.0 - 0.4) * cos(lat * 9.0)
-                    + 0.3 * cos(lon * 13.0 + lat * 5.0))
-    return 9.0 * c + 3.0 * cos(lat * 14.0 + lon * 3.0)
+    var d := continents_score(lon, lat)
+    if d > 1.0 + coast_noise(lon, lat):
+        return -80.0 + 8.0 * sin(lon * 5.0 + lat * 6.0)
+    var h: float = 18.0 * (1.0 - minf(d, 1.0)) + 12.0 * sin(lon * 6.0) * cos(lat * 5.0)
+    for r in RIDGES:
+        var dx: float = (lon - float(r[0])) / float(r[2])
+        var dy: float = (lat - float(r[1])) / float(r[3])
+        h += float(r[4]) * exp(-(dx * dx + dy * dy))
+    return h
 
 # Godot (X,Y,Z) = Blender (x,z,-y); radial unit vector -> lon/lat.
 func lonlat_of(up: Vector3) -> Vector2:
@@ -100,8 +131,8 @@ func _build_world() -> void:
     env.fog_enabled = true
     env.fog_light_color = Color(0.62, 0.74, 0.82)
     env.fog_density = 0.0
-    env.fog_depth_begin = 60.0
-    env.fog_depth_end = 600.0
+    env.fog_depth_begin = 120.0
+    env.fog_depth_end = 3000.0
     sky.environment = env
     add_child(sky)
 
@@ -116,15 +147,15 @@ func _build_world() -> void:
 
     player = CharacterBody3D.new()
     player.set_script(load("res://scripts/player.gd"))
-    player.position = sphere_pos(0.0, 0.0)
+    player.position = sphere_pos(1.90, 0.60)
     player.director = self
     add_child(player)
     var hero := (load("res://assets/hero.glb") as PackedScene).instantiate()
     player.add_child(hero)
 
     # Six wardens at region anchors (plus an extra near the gate).
-    var anchors := [Vector2(0.0, 0.0), Vector2(0.12, 0.02), Vector2(0.2, 1.05),
-                    Vector2(1.2, 0.15), Vector2(-1.6, -0.4), Vector2(0.1, -1.15)]
+    var anchors := [Vector2(1.90, 0.60), Vector2(1.94, 0.62), Vector2(1.50, 1.05),
+                    Vector2(2.00, 0.35), Vector2(1.40, 0.55), Vector2(1.85, 0.50)]
     var warden_scene := load("res://assets/warden.glb") as PackedScene
     for i in range(anchors.size()):
         var a: Vector2 = anchors[i]
@@ -147,7 +178,7 @@ func _build_world() -> void:
     var cam := Camera3D.new()
     cam.current = true
     cam.fov = 68.0
-    cam.far = 4000.0
+    cam.far = 20000.0
     rig.add_child(cam)
     add_child(rig)
 

@@ -10,7 +10,7 @@ scene graph; the art is authored by AI through headless Blender (bpy scripts in
 | GLB | Spec | Generator |
 |---|---|---|
 | `assets/hero.glb` (detailed wuxia swordsman, 63 meshes / 10 materials) | `art/spec/hero.json` | `art/gen/build_hero.py` |
-| `assets/planet.glb` (UV sphere, lon/lat relief, sea/grass/rock/snow, 5 landmarks) | `art/spec/planet.json` | `art/gen/build_planet.py` |
+| `assets/planet.glb` (Earth-like globe: continents, ridges, rivers, lakes, forests, 5 landmarks) | `art/spec/planet.json` | `art/gen/build_planet.py` |
 | `assets/warden.glb` | `art/spec/warden.json` | `art/gen/build_warden.py` |
 | `assets/courtyard.glb` (small courtyard sample, currently not instanced) | `art/spec/courtyard.json` | `art/gen/build_courtyard.py` |
 | `assets/world.glb` (flat-world predecessor, currently not instanced) | `art/spec/world.json` | `art/gen/build_world.py` |
@@ -26,11 +26,13 @@ gitignored, `*.glb.import` files are checked in).
 ## Game logic
 
 `scenes/main.tscn` holds one `Main` node with [scripts/main.gd](scripts/main.gd),
-which builds the globe at runtime: the planet GLB (render radius 1000 m,
-1:6371 of Earth's 6371 km radius), a procedural sky with distance fog, sun,
+which builds the globe at runtime: the planet GLB (render radius 6371 m,
+1:1000 of Earth's 6371 km radius; 144x72 lon/lat grid with continents, mountain
+ridges, rivers, lakes, oceans and merged forest meshes), a procedural sky with
+distance fog (120..3000), sun,
 `CharacterBody3D` player with the hero GLB, six stone wardens at region anchors,
 a camera that follows the local tangent frame and uses the radial vector as up
-(68° FOV, far 4000), and a CanvasLayer HUD with region name, LAT/LON,
+(68° FOV, far 20000), and a CanvasLayer HUD with region name, LAT/LON,
 nearest-foe distance and a 148px equirectangular minimap.
 `main.gd` mirrors `planet_h()` so the player, wardens and landmarks sit on the
 lon/lat relief; `sphere_move()` walks along east/north tangents and reprojects
@@ -55,9 +57,9 @@ $G --headless --path games/wuxia --quit-after 120      # run 120 frames
 $G --headless --path games/wuxia --script res://tests/selftest.gd  # rule gate
 ```
 
-Expected: `WUXIA_DIRECTOR_READY ... wardens=6 planet=true`,
-`WUXIA_ASSETS planet_meshes=14 hero_nodes=65 warden_nodes=12`,
-`WUXIA_RULES_OK=true ... globe_radius=1012 touch_joy=-1 touch_technique=Soft`
+Expected: `WUXIA_DIRECTOR_READY ... wardens=6 planet=true radius=6371`,
+`WUXIA_ASSETS planet_meshes=20 hero_nodes=65 warden_nodes=12`,
+`WUXIA_RULES_OK=true ... globe_radius=6432 touch_joy=-1 touch_technique=Soft`
 with exit 0.
 The headless (dummy rendering driver) run may
 log `ERROR: Parameter "m" is null` from `mesh_get_surface_count` while importing
