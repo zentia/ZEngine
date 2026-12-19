@@ -66,8 +66,9 @@ the globe centre, fog off, far 60000) so the whole textured Earth is visible;
 toggle again to return to the third-person surface view.
 In orbit view the globe zoom is effectively unlimited: + / - buttons, pinch and
 mouse wheel all apply a constant *ratio* (`zoom_orbit()` multiplies by
-`exp(delta)`), from 1.0005 radii (a few metres above the surface) to 100000
-radii; camera far grows with the zoom. HUD shows ZOOM.
+`exp(delta)`), from 0.0001 radii (inside the globe) to 100000 radii; camera far
+grows with the zoom. Below 1 radius the surface renders double-sided and the
+camera looks outward at the inner wall. HUD shows ZOOM.
 Orbit view also swaps the sky to a `PanoramaSkyMaterial` using
 `assets/starfield.png` (4096x2048 galaxy starfield) for a universe backdrop,
 with flat ambient light; the surface view keeps the procedural blue sky.

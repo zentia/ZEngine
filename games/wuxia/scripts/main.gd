@@ -69,9 +69,10 @@ func toggle_orbit() -> void:
 
 func zoom_orbit(delta: float) -> void:
     # Multiplicative (exponential) zoom: one step is a constant ratio at any
-    # scale. Only physical limits remain: stay outside the surface, and keep
-    # float32 depth usable (camera far grows with the zoom, see camera_rig.gd).
-    orbit_zoom = clampf(orbit_zoom * exp(delta), 1.0005, 100000.0)
+    # scale. Zoom < 1 means the camera is INSIDE the globe; camera far grows
+    # with the zoom (see camera_rig.gd), 0.0001 radii is the numeric floor
+    # (look_at the centre would be singular at exactly zero).
+    orbit_zoom = clampf(orbit_zoom * exp(delta), 0.0001, 100000.0)
 
 func rotate_orbit(dlon: float, dlat: float) -> void:
     orbit_lon = fmod(orbit_lon + dlon + PI, 2.0 * PI) - PI
@@ -199,6 +200,15 @@ func _build_world() -> void:
     var planet := (load("res://assets/planet.glb") as PackedScene).instantiate()
     planet.name = "Planet"
     add_child(planet)
+    # Double-sided surface so the globe's inner wall is visible when the
+    # orbit camera zooms past sea level into the interior.
+    for m in planet.find_children("*", "MeshInstance3D", true, false):
+        var mi := m as MeshInstance3D
+        if mi == null or mi.mesh == null: continue
+        for s in range(mi.mesh.get_surface_count()):
+            var surf_mat := mi.get_active_material(s)
+            if surf_mat is BaseMaterial3D:
+                (surf_mat as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 
     # Cloud shell: baked RGBA (white + tRNS cloud amount as alpha).
     var clouds := MeshInstance3D.new()
