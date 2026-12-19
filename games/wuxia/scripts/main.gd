@@ -127,6 +127,12 @@ func _build_world() -> void:
     hud.set_script(load("res://scripts/hud.gd"))
     add_child(hud)
 
+    var touch := Control.new()
+    touch.set_script(load("res://scripts/touch_controls.gd"))
+    touch.director = self
+    hud.add_child(touch)
+    player.touch = touch
+
     var meshes := 0
     for n in world.find_children("*", "MeshInstance3D", true, false):
         meshes += 1

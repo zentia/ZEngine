@@ -30,7 +30,19 @@ func _process(_delta: float) -> bool:
     main.strike()
     var after: int = int(main.wardens[0].hp)
     ok = ok and after < before
+    # Touch layer gate: joystick drag + technique button + qi button.
+    var touch = main.player.touch
+    touch._on_touch(touch.joy_center + Vector2(0, -touch.joy_radius), true, 7)
+    ok = ok and touch.joystick.y < -0.9
+    var soft_btn = touch.buttons[2]
+    touch._on_touch(soft_btn["pos"], true, 8)
+    ok = ok and main.technique == "Soft"
+    main.qi = 0.0
+    var qi_btn = touch.buttons[4]
+    touch._on_touch(qi_btn["pos"], true, 9)
+    ok = ok and main.qi > 0.0
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
+          " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,
           " wardens=", main.wardens.size(), " chapter=", main.chapter)
     quit(0 if ok else 1)
     return true

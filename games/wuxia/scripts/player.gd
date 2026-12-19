@@ -4,6 +4,7 @@ extends CharacterBody3D
 const SPEED := 5.0
 
 var director
+var touch
 
 func _physics_process(delta: float) -> void:
     if director == null: return
@@ -12,9 +13,13 @@ func _physics_process(delta: float) -> void:
     if Input.is_key_pressed(KEY_S): dir.z += 1
     if Input.is_key_pressed(KEY_A): dir.x -= 1
     if Input.is_key_pressed(KEY_D): dir.x += 1
+    if touch != null:
+        dir.x += touch.joystick.x
+        dir.z += touch.joystick.y
     if dir.length() > 0.0: dir = dir.normalized()
 
-    var sprint: bool = Input.is_key_pressed(KEY_SHIFT) and float(director.qi) > 4.0
+    var sprint: bool = (Input.is_key_pressed(KEY_SHIFT) or
+                        (touch != null and touch.sprint_held)) and float(director.qi) > 4.0
     if sprint:
         director.qi = max(0.0, director.qi - 12.0 * delta)
     velocity = dir * (SPEED * (1.8 if sprint else 1.0))

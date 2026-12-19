@@ -35,7 +35,12 @@ Rules are ported from
 `projects/WanderingBlade/Scripts/BladeDirector.ts`:
 WASD move, LeftShift sprint, 1/2/3 technique, Space/J strike, Q gather qi;
 Hard > Soft > Odd > Hard (x1.5 / x0.65), three chapters of wardens.
-Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`.
+On phones a full-screen [scripts/touch_controls.gd](scripts/touch_controls.gd) layer
+adds a left virtual joystick and right buttons 击 / 硬 / 软 / 奇 / 气 / 疾 via
+`InputEventScreenTouch` (mouse fallback for desktop). `selftest.gd` simulates
+joystick drags and button presses as an offline gate.
+Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`,
+`touch_controls.gd`.
 
 ## Headless gates (aarch64 host)
 
@@ -48,7 +53,8 @@ $G --headless --path games/wuxia --script res://tests/selftest.gd  # rule gate
 
 Expected: `WUXIA_DIRECTOR_READY ... wardens=6 world=true`,
 `WUXIA_ASSETS world_meshes=166 hero_nodes=65 warden_nodes=12`,
-`WUXIA_RULES_OK=true` with exit 0. The headless (dummy rendering driver) run may
+`WUXIA_RULES_OK=true ... touch_joy=-1 touch_technique=Soft` with exit 0.
+The headless (dummy rendering driver) run may
 log `ERROR: Parameter "m" is null` from `mesh_get_surface_count` while importing
 GLB meshes; that is a dummy-driver limitation, not an asset/project error.
 
