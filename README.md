@@ -26,8 +26,6 @@
   library (`/MT` or `/MD`).
 - **D3D12 backend** alongside Vulkan behind the multi-RHI abstraction; Metal on
   macOS.
-- **agentkit**: Python kits for crash attribution (`zagent` / `zfault` / `zlab`),
-  wired into CI behind an explicit platform gate.
 - **RenderDoc integration**: in-engine capture module plus an MCP server and
   analysis scripts under `tools/`.
 
@@ -80,7 +78,6 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed version history.
 | `engine/tools/` | The four standalone GUI tools (see below) |
 | `engine/3rdparty/` | Third-party sources |
 | `tools/` | RenderDoc integration, its MCP server, and capture analysis scripts |
-| `agentkit/` | Python kits for crash attribution: `zagent`, `zfault`, `zlab` |
 | `doc/` | Design documents and guides |
 | `zbuild.py` | Unified build driver (configure / build / tool / test / install) |
 

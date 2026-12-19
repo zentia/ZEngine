@@ -15,7 +15,6 @@
 - **ZInsights**：独立的 `.ztrace` 性能分析查看器（Win32 + Direct2D），渲染的火焰图控件与编辑器内面板是同一个
 - **ZAppShell**：header-only 启动工具——统一的命令行读取与控制台附着，供所有 ZEngine 可执行文件共用，且不受运行时库（`/MT` / `/MD`）差异影响
 - **D3D12 后端**：与 Vulkan 并列，共用一套多 RHI 抽象；macOS 使用 Metal
-- **agentkit**：崩溃归因的 Python 工具包（`zagent` / `zfault` / `zlab`），已接入 CI（带显式平台开关）
 - **RenderDoc 集成**：引擎内截帧模块，以及 `tools/` 下的 MCP 服务与截帧分析脚本
 
 详细版本历史请查看 [CHANGELOG.md](CHANGELOG.md)。
@@ -71,7 +70,6 @@
 | `engine/tools/` | 四个独立 GUI 工具（见下） |
 | `engine/3rdparty/` | 第三方源码 |
 | `tools/` | RenderDoc 集成、其 MCP 服务，以及截帧分析脚本 |
-| `agentkit/` | 崩溃归因的 Python 工具包：`zagent`、`zfault`、`zlab` |
 | `doc/` | 设计文档与指南 |
 | `zbuild.py` | 统一构建入口（configure / build / tool / test / install） |
 
