@@ -1,6 +1,6 @@
 # Wandering Blade (Godot host)
 
-Playable 3D wuxia open world on Godot 4.3: Godot owns the window, render loop and
+Playable 3D wuxia spherical world on Godot 4.3: Godot owns the window, render loop and
 scene graph; the art is authored by AI through headless Blender (bpy scripts in
 `projects/WanderingBlade/art/gen/`, specs in `art/spec/`). This is the
 "open-source host engine" side of the ZEngine capability-slicing plan.
@@ -10,13 +10,14 @@ scene graph; the art is authored by AI through headless Blender (bpy scripts in
 | GLB | Spec | Generator |
 |---|---|---|
 | `assets/hero.glb` (detailed wuxia swordsman, 63 meshes / 10 materials) | `art/spec/hero.json` | `art/gen/build_hero.py` |
-| `assets/world.glb` (320x320 height field, 5 regions, 166 meshes) | `art/spec/world.json` | `art/gen/build_world.py` |
+| `assets/planet.glb` (UV sphere, lon/lat relief, sea/grass/rock/snow, 5 landmarks) | `art/spec/planet.json` | `art/gen/build_planet.py` |
 | `assets/warden.glb` | `art/spec/warden.json` | `art/gen/build_warden.py` |
 | `assets/courtyard.glb` (small courtyard sample, currently not instanced) | `art/spec/courtyard.json` | `art/gen/build_courtyard.py` |
+| `assets/world.glb` (flat-world predecessor, currently not instanced) | `art/spec/world.json` | `art/gen/build_world.py` |
 
 ```sh
-blender -b --python projects/WanderingBlade/art/gen/build_world.py -- \
-    --spec projects/WanderingBlade/art/spec/world.json --out /sdcard/Download/DSH-Go/world.glb
+blender -b --python projects/WanderingBlade/art/gen/build_planet.py -- \
+    --spec projects/WanderingBlade/art/spec/planet.json --out /sdcard/Download/DSH-Go/planet.glb
 ```
 
 Copy the GLB into `games/wuxia/assets/` and let Godot import it (`.godot/` is
@@ -25,13 +26,16 @@ gitignored, `*.glb.import` files are checked in).
 ## Game logic
 
 `scenes/main.tscn` holds one `Main` node with [scripts/main.gd](scripts/main.gd),
-which builds the world at runtime: the world GLB, sky with distance fog (70..250),
-sun, `CharacterBody3D` player with the hero GLB, six stone wardens (one GLB
-instantiated six times across the regions), a wide third-person follow camera
-(68° FOV, far 800) and a CanvasLayer HUD with region name, POS, nearest-foe
-distance and a 148px minimap. `main.gd` mirrors `TerrainH` so the player and
-wardens sit on the height field; AI stays local (strike 4.5, retaliation 3.0).
-Rules are ported from
+which builds the globe at runtime: the planet GLB (render radius 1000 m,
+1:6371 of Earth's 6371 km radius), a procedural sky with distance fog, sun,
+`CharacterBody3D` player with the hero GLB, six stone wardens at region anchors,
+a camera that follows the local tangent frame and uses the radial vector as up
+(68° FOV, far 4000), and a CanvasLayer HUD with region name, LAT/LON,
+nearest-foe distance and a 148px equirectangular minimap.
+`main.gd` mirrors `planet_h()` so the player, wardens and landmarks sit on the
+lon/lat relief; `sphere_move()` walks along east/north tangents and reprojects
+onto the sphere, with `basis_at()`/`look_at(..., up)` keeping everything radially
+upright. AI stays local (strike 4.5, retaliation 3.0). Rules are ported from
 `projects/WanderingBlade/Scripts/BladeDirector.ts`:
 WASD move, LeftShift sprint, 1/2/3 technique, Space/J strike, Q gather qi;
 Hard > Soft > Odd > Hard (x1.5 / x0.65), three chapters of wardens.
@@ -51,9 +55,10 @@ $G --headless --path games/wuxia --quit-after 120      # run 120 frames
 $G --headless --path games/wuxia --script res://tests/selftest.gd  # rule gate
 ```
 
-Expected: `WUXIA_DIRECTOR_READY ... wardens=6 world=true`,
-`WUXIA_ASSETS world_meshes=166 hero_nodes=65 warden_nodes=12`,
-`WUXIA_RULES_OK=true ... touch_joy=-1 touch_technique=Soft` with exit 0.
+Expected: `WUXIA_DIRECTOR_READY ... wardens=6 planet=true`,
+`WUXIA_ASSETS planet_meshes=14 hero_nodes=65 warden_nodes=12`,
+`WUXIA_RULES_OK=true ... globe_radius=1012 touch_joy=-1 touch_technique=Soft`
+with exit 0.
 The headless (dummy rendering driver) run may
 log `ERROR: Parameter "m" is null` from `mesh_get_surface_count` while importing
 GLB meshes; that is a dummy-driver limitation, not an asset/project error.

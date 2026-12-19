@@ -1,6 +1,7 @@
 extends SceneTree
 
-# Offline rule gate: no input, no rendering, just the BladeDirector rules.
+# Offline rule gate: no input, no rendering, just the BladeDirector rules,
+# touch layer and spherical navigation.
 #   godot --headless --path games/wuxia --script res://tests/selftest.gd
 
 var main
@@ -24,7 +25,12 @@ func _process(_delta: float) -> bool:
     ok = ok and main.counter("Odd", "Soft") == 0.65
     ok = ok and main.counter("Hard", "Hard") == 1.0
 
-    main.player.position = main.WARDEN_POSITIONS[0] + Vector3(0, 0, 1)
+    # Spherical navigation: moving along a tangent keeps us on the globe.
+    var moved: Vector3 = main.sphere_move(main.player.position, Vector2(1, 0), 5.0, 1.0)
+    ok = ok and absf(moved.length() - main.PLANET_RADIUS) < 20.0
+    ok = ok and absf(main.planet_height(main.player.position.normalized())) < 20.0
+
+    main.player.position = main.sphere_pos(0.0, 0.0)
     main.technique = "Hard"
     var before: int = int(main.wardens[0].hp)
     main.strike()
@@ -42,6 +48,7 @@ func _process(_delta: float) -> bool:
     touch._on_touch(qi_btn["pos"], true, 9)
     ok = ok and main.qi > 0.0
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
+          " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,
           " wardens=", main.wardens.size(), " chapter=", main.chapter)
     quit(0 if ok else 1)

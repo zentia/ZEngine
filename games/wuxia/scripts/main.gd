@@ -1,20 +1,16 @@
 extends Node3D
 
-# Port of projects/WanderingBlade/Scripts/BladeDirector.ts rules:
-# Hard beats Soft, Soft beats Odd, Odd beats Hard (x1.5 / x0.65),
-# three chapters of stone wardens. Godot owns the loop and scene graph.
-# Open-world layer mirrors native/WanderingBlade.cpp TerrainH / regions.
+# Spherical wuxia world: walk on a real globe (render scale 1:6371 of Earth).
+# Rules still ported from projects/WanderingBlade/Scripts/BladeDirector.ts.
 
 const STANCES := ["Hard", "Soft", "Odd"]
-# Godot Z = -Blender Y. Region outposts spread across the 320x320 world.
-const WARDEN_POSITIONS := [
-    Vector3(-12, 0, 4), Vector3(10, 0, -8), Vector3(0, 0, -62),
-    Vector3(60, 0, -8), Vector3(-70, 0, 20), Vector3(0, 0, 68)
-]
+const PLANET_RADIUS := 1000.0
+const EARTH_RADIUS_KM := 6371.0
+# Region anchors in Blender lon/lat (see art/spec/planet.json).
 const REGIONS := {
-    "MOUNTAIN GATE": Vector2(0, 0), "SNOW RIDGE": Vector2(0, 90),
-    "BAMBOO SEA": Vector2(85, 10), "ANCIENT PAGODA": Vector2(-95, -25),
-    "RIVER FORD": Vector2(0, -95), "VILLAGE": Vector2(40, -40)
+    "MOUNTAIN GATE": Vector2(0.0, 0.0), "SNOW RIDGE": Vector2(0.2, 1.05),
+    "BAMBOO SEA": Vector2(1.2, 0.15), "ANCIENT PAGODA": Vector2(-1.6, -0.4),
+    "RIVER FORD": Vector2(0.1, -1.15)
 }
 
 var hp := 140
@@ -32,7 +28,8 @@ var hud: CanvasLayer
 func _ready() -> void:
     _build_world()
     print("WUXIA_DIRECTOR_READY chapter=", chapter, " wardens=", wardens.size(),
-          " world=", get_node_or_null("World") != null)
+          " planet=", get_node_or_null("Planet") != null,
+          " radius=", PLANET_RADIUS, " earth_km=", EARTH_RADIUS_KM)
 
 func _count_nodes(n: Node) -> int:
     var total := 1
@@ -40,45 +37,71 @@ func _count_nodes(n: Node) -> int:
         total += _count_nodes(c)
     return total
 
-# Same height function as art/gen/build_world.py (Blender X,Y = Godot X,-Z).
-func terrain_height(x: float, y: float) -> float:
-    var r := sqrt(x * x + y * y)
-    var flat: float = clampf((r - 22.0) / 28.0, 0.0, 1.0)
-    var h: float = (1.7 * sin(x * 0.035) * cos(y * 0.031)
-                    + 3.1 * sin((x + y) * 0.014)
-                    + 1.2 * cos(x * 0.09 + y * 0.07)) * flat
-    h += maxf(0.0, y - 58.0) * 0.27
-    h += maxf(0.0, -x - 72.0) * 0.10
-    h -= 3.0 * exp(-pow(y + 95.0, 2) / 900.0)
-    var d1: float = pow((x - 62.0) / 34.0, 2) + pow((y + 66.0) / 26.0, 2)
-    var d2: float = pow((x + 112.0) / 30.0, 2) + pow((y - 58.0) / 23.0, 2)
-    var d3: float = pow((x - 12.0) / 17.0, 2) + pow((y - 28.0) / 13.0, 2)
-    h -= 7.0 * exp(-d1 * 2.0) + 7.0 * exp(-d2 * 2.0) + 5.0 * exp(-d3 * 2.0)
-    var cy: float = -96.0 + 16.0 * sin(x * 0.020)
-    h -= 4.0 * exp(-pow(y - cy, 2) / 160.0)
-    return h
+# --- spherical navigation -------------------------------------------------
+# Mirrors planet_h() in art/gen/build_planet.py.
+func planet_h(lon: float, lat: float) -> float:
+    var c: float = (sin(lon * 3.0 + 1.2) * cos(lat * 4.0)
+                    + 0.6 * sin(lon * 7.0 - 0.4) * cos(lat * 9.0)
+                    + 0.3 * cos(lon * 13.0 + lat * 5.0))
+    return 9.0 * c + 3.0 * cos(lat * 14.0 + lon * 3.0)
+
+# Godot (X,Y,Z) = Blender (x,z,-y); radial unit vector -> lon/lat.
+func lonlat_of(up: Vector3) -> Vector2:
+    return Vector2(atan2(-up.z, up.x), asin(clampf(up.y, -1.0, 1.0)))
+
+func planet_height(up: Vector3) -> float:
+    var ll := lonlat_of(up)
+    return planet_h(ll.x, ll.y)
+
+func sphere_pos(lon: float, lat: float) -> Vector3:
+    var up := Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon))
+    return up * (PLANET_RADIUS + planet_h(lon, lat))
+
+func basis_at(up: Vector3) -> Array:
+    var east := Vector3(0, 1, 0).cross(up).normalized()
+    if east.length() < 0.001:
+        east = Vector3(1, 0, 0)
+    var north := up.cross(east).normalized()
+    return [east, north]
+
+func sphere_move(pos: Vector3, dir: Vector2, speed: float, delta: float) -> Vector3:
+    var up := pos.normalized()
+    var b := basis_at(up)
+    var tangent: Vector3 = b[0] * dir.x + b[1] * dir.y
+    var next := pos + tangent * speed * delta
+    var nup := next.normalized()
+    return nup * (PLANET_RADIUS + planet_height(nup))
 
 func region_at(p: Vector3) -> String:
-    var x := p.x
-    var y := -p.z
-    if y > 58.0: return "SNOW RIDGE"
-    if x > 58.0: return "BAMBOO SEA"
-    if x < -58.0 and y > -55.0: return "ANCIENT PAGODA"
-    if y < -58.0: return "RIVER FORD"
-    return "MOUNTAIN GATE"
+    var ll := lonlat_of(p.normalized())
+    var best := ""
+    var best_d := 99.0
+    for name in REGIONS:
+        var r: Vector2 = REGIONS[name]
+        var d: float = absf(ll.x - r.x) + absf(ll.y - r.y)
+        if d < best_d:
+            best_d = d
+            best = name
+    return best
 
 func _build_world() -> void:
     var sky := WorldEnvironment.new()
     var env := Environment.new()
-    env.background_mode = Environment.BG_COLOR
-    env.background_color = Color(0.53, 0.81, 0.98)
-    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color(0.45, 0.46, 0.50)
+    env.background_mode = Environment.BG_SKY
+    var sk := Sky.new()
+    var mat := ProceduralSkyMaterial.new()
+    mat.sky_top_color = Color(0.22, 0.42, 0.72)
+    mat.sky_horizon_color = Color(0.72, 0.82, 0.90)
+    mat.ground_bottom_color = Color(0.24, 0.34, 0.20)
+    mat.ground_horizon_color = Color(0.62, 0.68, 0.60)
+    sk.sky_material = mat
+    env.sky = sk
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.fog_enabled = true
     env.fog_light_color = Color(0.62, 0.74, 0.82)
     env.fog_density = 0.0
-    env.fog_depth_begin = 70.0
-    env.fog_depth_end = 250.0
+    env.fog_depth_begin = 60.0
+    env.fog_depth_end = 600.0
     sky.environment = env
     add_child(sky)
 
@@ -87,25 +110,29 @@ func _build_world() -> void:
     sun.light_energy = 1.4
     add_child(sun)
 
-    var world := (load("res://assets/world.glb") as PackedScene).instantiate()
-    world.name = "World"
-    add_child(world)
+    var planet := (load("res://assets/planet.glb") as PackedScene).instantiate()
+    planet.name = "Planet"
+    add_child(planet)
 
     player = CharacterBody3D.new()
     player.set_script(load("res://scripts/player.gd"))
-    player.position = Vector3(0, 0, -2)
+    player.position = sphere_pos(0.0, 0.0)
     player.director = self
     add_child(player)
     var hero := (load("res://assets/hero.glb") as PackedScene).instantiate()
     player.add_child(hero)
 
+    # Six wardens at region anchors (plus an extra near the gate).
+    var anchors := [Vector2(0.0, 0.0), Vector2(0.12, 0.02), Vector2(0.2, 1.05),
+                    Vector2(1.2, 0.15), Vector2(-1.6, -0.4), Vector2(0.1, -1.15)]
     var warden_scene := load("res://assets/warden.glb") as PackedScene
-    for i in range(WARDEN_POSITIONS.size()):
+    for i in range(anchors.size()):
+        var a: Vector2 = anchors[i]
         var w := Node3D.new()
         w.set_script(load("res://scripts/warden.gd"))
         w.name = "Blade_Dummy_%d" % (i + 1)
-        w.position = WARDEN_POSITIONS[i]
-        w.position.y = terrain_height(w.position.x, -w.position.z) + 0.05
+        w.position = sphere_pos(a.x, a.y)
+        w.quaternion = Quaternion(Vector3.UP, w.position.normalized())
         w.stance = STANCES[i % 3]
         w.active = i < 3
         w.visible = w.active
@@ -116,10 +143,11 @@ func _build_world() -> void:
     var rig := Node3D.new()
     rig.set_script(load("res://scripts/camera_rig.gd"))
     rig.target = player
+    rig.director = self
     var cam := Camera3D.new()
     cam.current = true
     cam.fov = 68.0
-    cam.far = 800.0
+    cam.far = 4000.0
     rig.add_child(cam)
     add_child(rig)
 
@@ -134,9 +162,9 @@ func _build_world() -> void:
     player.touch = touch
 
     var meshes := 0
-    for n in world.find_children("*", "MeshInstance3D", true, false):
+    for n in planet.find_children("*", "MeshInstance3D", true, false):
         meshes += 1
-    print("WUXIA_ASSETS world_meshes=", meshes,
+    print("WUXIA_ASSETS planet_meshes=", meshes,
           " hero_nodes=", _count_nodes(hero),
           " warden_nodes=", _count_nodes(wardens[0]))
 
@@ -189,7 +217,7 @@ func _process(delta: float) -> void:
     var nearest := -1.0
     for w in wardens:
         if not w.active: continue
-        active_positions.append(w.position)
+        active_positions.append(lonlat_of(w.position.normalized()))
         var d: float = w.position.distance_to(player.position)
         if nearest < 0.0 or d < nearest: nearest = d
         w.cooldown = max(0.0, w.cooldown - delta)
@@ -208,8 +236,8 @@ func _process(delta: float) -> void:
                 set_process(false)
                 return
     if hud != null:
+        var ll := lonlat_of(player.position.normalized())
         hud.set_status("WANDERING BLADE  ·  CHAPTER %d" % chapter,
                        "HP %d/%d   QI %d/%d   TECHNIQUE %s   KILLS %d" %
                        [max(0, hp), max_hp, int(qi), int(max_qi), technique, kills],
-                       region_at(player.position), player.position, nearest,
-                       active_positions)
+                       region_at(player.position), ll, nearest, active_positions)

@@ -1,0 +1,29 @@
+{
+  "schema": "zengine.blender-asset-spec/v1",
+  "name": "WanderingBlade_Planet",
+  "description": "Spherical wuxia world: UV sphere with lon/lat height field, sea/grass/rock/snow bands and five radially aligned region landmarks.",
+  "units": "meters (render scale 1:6371 of Earth's 6371 km radius)",
+  "planet": {
+    "radius": 1000.0,
+    "earth_radius_km": 6371.0,
+    "lon_segments": 72,
+    "lat_segments": 36,
+    "relief_amplitude": 9.0
+  },
+  "palette": {
+    "sea": [0.10, 0.32, 0.52, 1.0],
+    "grass": [0.24, 0.36, 0.20, 1.0],
+    "rock": [0.42, 0.42, 0.40, 1.0],
+    "snow": [0.90, 0.93, 0.97, 1.0],
+    "pillar": [0.55, 0.13, 0.12, 1.0],
+    "roof": [0.18, 0.20, 0.25, 1.0]
+  },
+  "regions": {
+    "MOUNTAIN GATE": [0.0, 0.0],
+    "SNOW RIDGE": [0.2, 1.05],
+    "BAMBOO SEA": [1.2, 0.15],
+    "ANCIENT PAGODA": [-1.6, -0.4],
+    "RIVER FORD": [0.1, -1.15]
+  },
+  "export": { "format": "GLB", "apply_modifiers": true }
+}
