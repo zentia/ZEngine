@@ -1,7 +1,0 @@
-{
- "schema": "zengine.threejs-port.baker-report/v1",
- "ir_schema": "zengine.threejs-port.ir/v2",
- "checks": 25, "failures": 0, "verified": true,
- "artifacts": ["geometry/g0.mesh.zasset", "materials/Material_0_0.mat", "main.scene"],
- "gates": {"G0_data_path": "PASS", "G1_dx12_offscreen": "external: SpineGpuDx12RasterTest PASS 6/6", "G2_scene_to_frame": "NO-GO / no headless facility"}
-}

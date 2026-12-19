@@ -111,8 +111,8 @@ RGBA 转 `sh_dc` + `opacity`。反向同理（uint8 量化误差 ≤ 1/255）。
   `requested_tier = Auto`，实测 `selected_tier == ZTier_C`、
   `startup_audit_bits == 0`（A2 在 Python 侧同样成立）。
 - **不写 `.zasset`**：`AssetFileHeader` 的 C++ writer 是引擎侧的事；
-  A4 的交付物是宿主原生对象，避免 Python 复刻一份序列化实现（沿用
-  `scripts/threejs_to_zengine.py` 的「Python 出中间数据 + 引擎侧 writer 落盘」分工）。
+  A4 的交付物是宿主原生对象，避免 Python 复刻一份序列化实现
+  （沿用「Python 出中间数据 + 引擎侧 writer 落盘」的分工）。
 
 ---
 
