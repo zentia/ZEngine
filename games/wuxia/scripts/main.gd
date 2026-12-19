@@ -69,11 +69,11 @@ func toggle_orbit() -> void:
 
 func zoom_orbit(delta: float) -> void:
     # Multiplicative (exponential) zoom: one step is a constant ratio at any
-    # scale. The lower bound keeps the orbit camera above the tallest terrain:
-    # elevation LUT max 0.87 * relief_scale 220 = ~191 m, so 1.05 radii
-    # (~318 m above sea level) never clips into mountains. Camera far grows
-    # with the zoom (see camera_rig.gd).
-    orbit_zoom = clampf(orbit_zoom * exp(delta), 1.05, 100000.0)
+    # scale. The lower bound keeps the orbit camera OUTSIDE every shell (largest
+    # atmosphere shell is R+700) and far enough that the 4K global daymap has
+    # useful resolution: 1.25 radii is ~1590 m above sea level. Camera far
+    # grows with the zoom (see camera_rig.gd).
+    orbit_zoom = clampf(orbit_zoom * exp(delta), 1.25, 100000.0)
 
 func rotate_orbit(dlon: float, dlat: float) -> void:
     orbit_lon = fmod(orbit_lon + dlon + PI, 2.0 * PI) - PI

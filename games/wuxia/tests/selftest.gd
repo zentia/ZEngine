@@ -35,7 +35,7 @@ func _process(_delta: float) -> bool:
     var p0: Vector3 = main.player.position
     var moved: Vector3 = main.sphere_move(p0, Vector2(1, 0), 5.0, 1.0)
     ok = ok and absf(moved.length() - p0.length()) < 20.0
-    ok = ok and absf(main.planet_height(main.player.position.normalized())) < 250.0
+    ok = ok and absf(main.planet_height(main.player.position.normalized())) < 600.0
 
     main.player.position = main.sphere_pos(1.90, 0.60)
     main.technique = "Hard"
@@ -68,7 +68,7 @@ func _process(_delta: float) -> bool:
     for k in range(5):
         main.orbit_lon += 1.2
         rig._process(0.05)
-        ok = ok and rig.global_position.length() >= main.PLANET_RADIUS * 1.05
+        ok = ok and rig.global_position.length() >= main.PLANET_RADIUS * 1.25
     var zin = touch.buttons[7]
     touch._on_touch(zin["pos"], true, 11)
     ok = ok and main.orbit_zoom < 2.6
@@ -79,9 +79,9 @@ func _process(_delta: float) -> bool:
     main.zoom_orbit(100.0)
     ok = ok and main.orbit_zoom <= 100000.0 and main.orbit_zoom > 1000.0
     main.zoom_orbit(-100.0)
-    ok = ok and main.orbit_zoom >= 1.05 and main.orbit_zoom < 1.1
+    ok = ok and main.orbit_zoom >= 1.25 and main.orbit_zoom < 1.3
     main.zoom_orbit(-100.0)
-    ok = ok and main.orbit_zoom >= 1.05  # never clips into the terrain
+    ok = ok and main.orbit_zoom >= 1.25  # outside every atmosphere shell
     main.orbit_zoom = 2.6
     main.rotate_orbit(0.5, 0.2)
     ok = ok and main.orbit_lat > 0.6

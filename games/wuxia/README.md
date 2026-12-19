@@ -29,7 +29,7 @@ The sphere uses an equirectangular UV (`u=(lon+pi)/2pi`, `v=(lat+pi/2)/pi`) and
 `turban/webgl-earth`) as an Image Texture; the glTF exporter embeds it into the
 GLB, so Godot imports a `planet_earth_daymap.jpg*.ctex` automatically.
 `art/elevation.jpg` (4096x2048 real elevation/bump map, same webgl-earth set)
-is sampled onto a 288x144 lon/lat mesh; `relief_scale=220` exaggerates the
+is sampled onto a 288x144 lon/lat mesh; `relief_scale=500` exaggerates the
 1:1000 heights so real ranges (Himalaya, Andes, Rockies) and flat sea level are
 visible. `build_planet.py` also writes `elevation_lut.json`, which `main.gd`
 loads for exactly matching ground height.
@@ -66,9 +66,9 @@ the globe centre, fog off, far 60000) so the whole textured Earth is visible;
 toggle again to return to the third-person surface view.
 In orbit view the globe zoom is effectively unlimited: + / - buttons, pinch and
 mouse wheel all apply a constant *ratio* (`zoom_orbit()` multiplies by
-`exp(delta)`), from 1.05 radii (above the tallest exaggerated terrain, so the
-camera never clips into mountains) to 100000 radii; camera far grows with the
-zoom. HUD shows ZOOM.
+`exp(delta)`), from 1.25 radii (outside the largest atmosphere shell R+700 and
+far enough for the 4K daymap to have usable resolution) to 100000 radii;
+camera far grows with the zoom. HUD shows ZOOM.
 Orbit view also swaps the sky to a `PanoramaSkyMaterial` using
 `assets/starfield.png` (4096x2048 galaxy starfield) for a universe backdrop,
 with flat ambient light; the surface view keeps the procedural blue sky.
