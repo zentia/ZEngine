@@ -119,6 +119,18 @@ assembly below remains as a fallback when the GLB is absent.
 
 ## All countries (界 button)
 
+## Unified-scale world (宇 button, phase 1)
+
+[scripts/unified_world.gd](scripts/unified_world.gd) is the first step towards
+ONE geometry set with truly continuous zoom instead of two scenes: the render
+origin follows the camera (each vertex is `global - camera_global` computed in
+double before becoming float32), and a spherical clipmap pyramid rebuilds rings
+whose block size grows geometrically with `cam_dist` (2 m .. 2e7 m). In this
+mode + / - / joystick zoom continuously from space to eye height; no mode
+jump. Phase 2 will migrate the landmarks, country borders/labels, clouds,
+atmosphere and combat into this world and make 宇 the landing target of the
+existing continuous zoom.
+
 `art/countries.geojson` (Natural Earth 110m, 177 countries) is baked by
 `art/gen/build_country_borders.py` into `assets/country_borders.glb`: 289 boundary
 rings as thin ribbons on the globe surface (matching the elevation LUT). The 界

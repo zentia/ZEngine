@@ -204,6 +204,13 @@ func _process(_delta: float) -> bool:
     main.toggle_country_labels()
     ok = ok and main.labels_on
     main.toggle_country_labels()
+    main.toggle_unified()
+    ok = ok and main.unified_mode and main.unified_world.visible
+    var uw = main.unified_world
+    var d0: float = uw.cam_dist
+    uw.zoom(-0.5)
+    ok = ok and uw.cam_dist < d0
+    main.toggle_unified()
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,

@@ -49,6 +49,8 @@ var surface_mode := false
 var landmark_index := 0
 var country_labels: Node3D
 var labels_on := false
+var unified_world: Node3D
+var unified_mode := false
 var landing_active := false
 var landing_t := 0.0
 var _surface_from_orbit := false
@@ -424,6 +426,24 @@ func toggle_country_labels() -> void:
     if country_labels != null:
         country_labels.visible = labels_on and not surface_mode
     print("[WanderingBlade] country labels=", labels_on)
+
+func toggle_unified() -> void:
+    unified_mode = not unified_mode
+    if unified_world != null:
+        unified_world.visible = unified_mode
+        var uc := unified_world.get_node_or_null("UnifiedCamera") as Camera3D
+        if uc != null: uc.current = unified_mode
+    if camera_rig != null:
+        var oc := camera_rig.get_child(0) as Camera3D
+        if oc != null: oc.current = not unified_mode
+    for n in ["Planet", "GeoDetails", "Clouds", "Atmosphere", "TerrainPatch",
+              "CountryBorders"]:
+        var node := get_node_or_null(n)
+        if node != null: node.visible = not unified_mode and not surface_mode
+    if country_labels != null: country_labels.visible = labels_on and not unified_mode and not surface_mode
+    if surface_world != null: surface_world.visible = surface_mode and not unified_mode
+    orbit_view = false
+    print("[WanderingBlade] unified mode=", unified_mode)
 
 func _build_country_labels() -> void:
     var f := FileAccess.open("res://assets/country_labels.json", FileAccess.READ)
@@ -816,6 +836,15 @@ void fragment() {
     surface.visible = false
     add_child(surface)
     surface_world = surface
+
+    var unified := Node3D.new()
+    unified.name = "UnifiedWorld"
+    unified.set_script(load("res://scripts/unified_world.gd"))
+    unified.director = self
+    unified.touch = touch
+    unified.visible = false
+    add_child(unified)
+    unified_world = unified
 
     var meshes := 0
     for n in planet.find_children("*", "MeshInstance3D", true, false):
