@@ -205,7 +205,7 @@ func _build_world() -> void:
     var clouds := MeshInstance3D.new()
     clouds.name = "Clouds"
     var cm := SphereMesh.new()
-    cm.radius = PLANET_RADIUS + 300.0
+    cm.radius = PLANET_RADIUS + 180.0
     cm.height = cm.radius * 2.0
     cm.radial_segments = 64
     cm.rings = 32
@@ -216,37 +216,49 @@ func _build_world() -> void:
     cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     cmat.cull_mode = BaseMaterial3D.CULL_BACK
     cmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-    cmat.albedo_color = Color(1, 1, 1, 0.55)
+    cmat.albedo_color = Color(1, 1, 1, 0.45)
     clouds.material_override = cmat
     add_child(clouds)
     cloud_shell = clouds
 
-    # Atmosphere: thin additive rim just above the highest terrain, with a
-    # sun-facing modulation (brighter on the day side).
-    var atmo := MeshInstance3D.new()
+    # Atmosphere: three fading additive shells (inner bright cyan -> outer deep
+    # blue) instead of one hard-edged film; day-side modulation via sun_dir.
+    var atmo := Node3D.new()
     atmo.name = "Atmosphere"
-    var am := SphereMesh.new()
-    am.radius = PLANET_RADIUS + 160.0
-    am.height = am.radius * 2.0
-    am.radial_segments = 64
-    am.rings = 32
-    atmo.mesh = am
     var ash := Shader.new()
     ash.code = """
 shader_type spatial;
 render_mode cull_front, unshaded, blend_add, depth_draw_never;
 uniform vec3 sun_dir;
+uniform float layer_alpha;
+uniform vec3 layer_color;
 void fragment() {
-    float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 6.0);
-    float sun = clamp(dot(normalize(NORMAL), normalize(sun_dir)) * 0.5 + 0.5, 0.15, 1.0);
-    ALBEDO = vec3(0.30, 0.62, 1.0);
-    ALPHA = rim * 0.35 * sun;
+    float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 5.0);
+    float sun = clamp(dot(normalize(NORMAL), normalize(sun_dir)) * 0.5 + 0.5, 0.12, 1.0);
+    ALBEDO = layer_color;
+    ALPHA = rim * layer_alpha * sun;
 }
 """
-    var asm := ShaderMaterial.new()
-    asm.shader = ash
-    asm.set_shader_parameter("sun_dir", Vector3(0.45, 0.55, 0.70))
-    atmo.material_override = asm
+    var layers := [
+        [120.0, 0.42, Vector3(0.35, 0.65, 1.00)],
+        [320.0, 0.22, Vector3(0.22, 0.48, 0.95)],
+        [700.0, 0.10, Vector3(0.14, 0.32, 0.75)]
+    ]
+    for L in layers:
+        var shell := MeshInstance3D.new()
+        var sm := SphereMesh.new()
+        sm.radius = PLANET_RADIUS + float(L[0])
+        sm.height = sm.radius * 2.0
+        sm.radial_segments = 64
+        sm.rings = 32
+        shell.mesh = sm
+        var asm := ShaderMaterial.new()
+        asm.shader = ash
+        asm.set_shader_parameter("sun_dir", Vector3(0.45, 0.55, 0.70))
+        asm.set_shader_parameter("layer_alpha", float(L[1]))
+        asm.set_shader_parameter("layer_color", L[2])
+        shell.material_override = asm
+        atmo.add_child(shell)
     add_child(atmo)
 
     player = CharacterBody3D.new()

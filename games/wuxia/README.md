@@ -68,9 +68,10 @@ A cloud shell uses `assets/clouds_rgba.png`, baked by
 the tRNS alpha is the cloud amount, not the near-white palette RGB. Godot reads
 it as a transparent `StandardMaterial3D` albedo texture and rotates it slowly;
 a slightly larger `cull_front` additive Fresnel shell draws the blue rim.
-The atmosphere shell is only R+160 (above the tallest ridges) with a steep
-Fresnel exponent and a `sun_dir` modulation, so the glow hugs the limb and is
-brighter on the day side instead of a wide solid blue ring.
+The atmosphere is three concentric additive shells (R+120 / +320 / +700) with
+decreasing alpha and a cyan-to-deep-blue gradient plus `sun_dir` modulation, so
+the limb fades smoothly into space instead of a single hard-edged film. The
+cloud shell sits at R+180 so its grazing edge no longer forms a visible ring.
 It is rotatable too: single-finger drag (or arrow keys) changes orbit lon/lat,
 and 转 / keyboard R toggles slow auto-spin; `rotate_orbit()` clamps latitude.
 Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`,
