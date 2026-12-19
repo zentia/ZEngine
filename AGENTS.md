@@ -336,14 +336,6 @@ reference (e.g. `source/blender/makesrna/intern/rna_define.cc` for the
 "one metadata set -> many generated bindings" precedent). Real in-Blender
 import still requires a built Blender; do not claim it passed.
 
-**Blender submodule:** `external/blender` is a shallow (`shallow = true`)
-git submodule of `https://github.com/blender/blender.git` (branch `main`), added
-as a read-only reference source tree, not a build dependency. The GitHub mirror
-serves Git LFS objects for `assets/brushes/*.blend` etc. with 404, so always
-init/update it with `GIT_LFS_SKIP_SMUDGE=1 git submodule update --init
-external/blender`; those `.blend` files stay as LFS pointer text, which is fine
-for source reading.
-
 **Blender headless (AI-operated art pipeline):** this host is aarch64; official
 Blender Linux builds are x64-only, so the runtime is the Ubuntu ports arm64
 package (`apt-get install blender python3-numpy`, Blender 4.0.2). Its Python

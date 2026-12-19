@@ -47,8 +47,3 @@
 [submodule "engine/Libraries/GPUParticle"]
 	path = engine/Libraries/GPUParticle
 	url = https://github.com/zentia/GPUParticle.git
-[submodule "external/blender"]
-	path = external/blender
-	url = https://github.com/blender/blender.git
-	branch = main
-	shallow = true
