@@ -73,9 +73,9 @@ func _process(_delta: float) -> bool:
     main.zoom_orbit(100.0)
     ok = ok and main.orbit_zoom <= 100000.0 and main.orbit_zoom > 1000.0
     main.zoom_orbit(-100.0)
-    ok = ok and main.orbit_zoom >= 0.0001 and main.orbit_zoom < 0.001
-    main.orbit_zoom = 0.5
-    ok = ok and main.orbit_zoom < 1.0  # camera can be inside the globe
+    ok = ok and main.orbit_zoom >= 1.05 and main.orbit_zoom < 1.1
+    main.zoom_orbit(-100.0)
+    ok = ok and main.orbit_zoom >= 1.05  # never clips into the terrain
     main.orbit_zoom = 2.6
     main.rotate_orbit(0.5, 0.2)
     ok = ok and main.orbit_lat > 0.6
