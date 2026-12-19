@@ -344,6 +344,17 @@ init/update it with `GIT_LFS_SKIP_SMUDGE=1 git submodule update --init
 external/blender`; those `.blend` files stay as LFS pointer text, which is fine
 for source reading.
 
+**Blender headless (AI-operated art pipeline):** this host is aarch64; official
+Blender Linux builds are x64-only, so the runtime is the Ubuntu ports arm64
+package (`apt-get install blender python3-numpy`, Blender 4.0.2). Its Python
+is the system 3.12, so `io_scene_gltf2` needs the system `python3-numpy`.
+`Architectures: arm64` must be set in `/etc/apt/sources.list.d/ubuntu.sources`
+because the foreign `amd64` arch otherwise makes apt request 404 indexes from
+ubuntu-ports. AI drives Blender only through bpy scripts in background mode:
+`blender -b --python <script> -- --spec <json> --out <glb>`. Specs and
+generators live under `projects/WanderingBlade/art/{spec,gen}/`; the GLB is a
+regenerable artifact, not checked in.
+
 **§2.1 `.meta` scope:** the no-`.meta` rule applies to ZEngine's own asset
 system (`Assets/`, `Scripts/`, `Shaders/`). Third-party host packages under
 `integration/` follow their host's rules. The Unity package currently ships no
