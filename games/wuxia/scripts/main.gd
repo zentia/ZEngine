@@ -201,7 +201,7 @@ func _build_world() -> void:
     planet.name = "Planet"
     add_child(planet)
 
-    # Cloud shell: same equirectangular convention, texture red channel as alpha.
+    # Cloud shell: baked RGBA (white + tRNS cloud amount as alpha).
     var clouds := MeshInstance3D.new()
     clouds.name = "Clouds"
     var cm := SphereMesh.new()
@@ -210,21 +210,14 @@ func _build_world() -> void:
     cm.radial_segments = 64
     cm.rings = 32
     clouds.mesh = cm
-    var csh := Shader.new()
-    csh.code = """
-shader_type spatial;
-render_mode unshaded, blend_mix, cull_back, depth_draw_never;
-uniform sampler2D cloud_tex;
-void fragment() {
-    float c = texture(cloud_tex, UV).r;
-    ALBEDO = vec3(1.0);
-    ALPHA = smoothstep(0.25, 0.85, c) * 0.7;
-}
-"""
-    var csm := ShaderMaterial.new()
-    csm.shader = csh
-    csm.set_shader_parameter("cloud_tex", load("res://assets/clouds.png"))
-    clouds.material_override = csm
+    var cmat := StandardMaterial3D.new()
+    cmat.albedo_texture = load("res://assets/clouds_rgba.png")
+    cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    cmat.cull_mode = BaseMaterial3D.CULL_BACK
+    cmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+    cmat.albedo_color = Color(1, 1, 1, 0.9)
+    clouds.material_override = cmat
     add_child(clouds)
     cloud_shell = clouds
 
