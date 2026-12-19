@@ -9,6 +9,8 @@ var director
 
 var _joy_index := -1
 var _btn_indices := {}
+var _touches := {}
+var _pinch_prev := -1.0
 var pressed_buttons := {}
 var joy_center := Vector2.ZERO
 var joy_radius := 90.0
@@ -39,7 +41,9 @@ func _layout() -> void:
         {"id": "odd", "pos": Vector2(bx - 40, by - 190), "r": 36.0, "label": "奇"},
         {"id": "qi", "pos": Vector2(bx - 160, by + 20), "r": 34.0, "label": "气"},
         {"id": "sprint", "pos": Vector2(bx - 90, by + 60), "r": 34.0, "label": "疾"},
-        {"id": "orbit", "pos": Vector2(bx - 200, by - 210), "r": 34.0, "label": "瞰"}
+        {"id": "orbit", "pos": Vector2(bx - 200, by - 210), "r": 34.0, "label": "瞰"},
+        {"id": "zoom_in", "pos": Vector2(bx - 280, by - 270), "r": 30.0, "label": "+"},
+        {"id": "zoom_out", "pos": Vector2(bx - 280, by - 190), "r": 30.0, "label": "-"}
     ]
     for b in buttons:
         var id: String = b["id"]
@@ -65,9 +69,38 @@ func _draw() -> void:
 
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
+        if event.pressed:
+            _touches[event.index] = event.position
+        else:
+            _touches.erase(event.index)
         _on_touch(event.position, event.pressed, event.index)
+        _update_pinch()
     elif event is InputEventScreenDrag and event.index == _joy_index:
         _update_joy(event.position)
+    if event is InputEventScreenDrag and _touches.has(event.index):
+        _touches[event.index] = event.position
+        _update_pinch()
+
+func _update_pinch() -> void:
+    if _touches.size() != 2:
+        _pinch_prev = -1.0
+        return
+    var pts := _touches.values()
+    var a: Vector2 = pts[0]
+    var b: Vector2 = pts[1]
+    for p in [a, b]:
+        var q: Vector2 = p
+        if (q - joy_center).length() <= joy_radius * 1.3:
+            _pinch_prev = -1.0
+            return
+        for btn in buttons:
+            if (q - btn["pos"]).length() <= btn["r"] * 1.2:
+                _pinch_prev = -1.0
+                return
+    var d: float = a.distance_to(b)
+    if _pinch_prev > 0.0 and director != null:
+        director.zoom_orbit(-(d - _pinch_prev) * 0.006)
+    _pinch_prev = d
 
 func _on_touch(pos: Vector2, pressed: bool, index: int) -> void:
     if pressed:
@@ -121,3 +154,7 @@ func _press(id: String, down: bool) -> void:
             sprint_held = down
         "orbit":
             if down: director.toggle_orbit()
+        "zoom_in":
+            if down: director.zoom_orbit(-0.4)
+        "zoom_out":
+            if down: director.zoom_orbit(0.4)

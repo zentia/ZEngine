@@ -55,6 +55,8 @@ mouse event toggling a button twice); buttons highlight gold while held.
 瞰 (or keyboard O) toggles a space orbit view (camera at 2.6 radii looking at
 the globe centre, fog off, far 60000) so the whole textured Earth is visible;
 toggle again to return to the third-person surface view.
+In orbit view the globe is zoomable: + / - buttons, two-finger pinch, mouse
+wheel (or `zoom_orbit()`), clamped to 1.3..8.0 planet radii; HUD shows ZOOM.
 Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`,
 `touch_controls.gd`.
 

@@ -16,7 +16,7 @@ func _ready() -> void:
     add_child(status)
     region_label = Label.new()
     region_label.position = Vector2(24, 76)
-    region_label.text = "MOUNTAIN GATE   LAT 0  LON 0   NEAREST -"
+    region_label.text = "MOUNTAIN GATE   LAT 0  LON 0   NEAREST -   ZOOM 2.6"
     add_child(region_label)
     minimap = Control.new()
     minimap.set_script(load("res://scripts/minimap.gd"))
@@ -25,11 +25,11 @@ func _ready() -> void:
     add_child(minimap)
 
 func set_status(title_text: String, status_text: String, region: String,
-                lonlat: Vector2, nearest: float, wardens: Array) -> void:
+                lonlat: Vector2, nearest: float, wardens: Array, zoom: float) -> void:
     if title != null: title.text = title_text
     if status != null: status.text = status_text
     if region_label != null:
-        region_label.text = "%s   LAT %.1f  LON %.1f   NEAREST %.1f" % \
-            [region, rad_to_deg(lonlat.y), rad_to_deg(lonlat.x), nearest]
+        region_label.text = "%s   LAT %.1f  LON %.1f   NEAREST %.1f   ZOOM %.1f" % \
+            [region, rad_to_deg(lonlat.y), rad_to_deg(lonlat.x), nearest, zoom]
     if minimap != null:
         minimap.set_state(lonlat, wardens)

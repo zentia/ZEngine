@@ -57,6 +57,14 @@ func _process(_delta: float) -> bool:
     touch._on_touch(orbit_btn["pos"], true, 10)
     ok = ok and main.orbit_view
     touch._on_touch(orbit_btn["pos"], false, 10)
+    var zin = touch.buttons[7]
+    touch._on_touch(zin["pos"], true, 11)
+    ok = ok and main.orbit_zoom < 2.6
+    touch._on_touch(zin["pos"], false, 11)
+    main.zoom_orbit(100.0)
+    ok = ok and main.orbit_zoom <= 8.0
+    main.zoom_orbit(-100.0)
+    ok = ok and main.orbit_zoom >= 1.3
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,

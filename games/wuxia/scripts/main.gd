@@ -39,6 +39,7 @@ var hud: CanvasLayer
 var world_env: Environment
 var camera_rig: Node3D
 var orbit_view := false
+var orbit_zoom := 2.6
 
 func _ready() -> void:
     _build_world()
@@ -61,9 +62,17 @@ func toggle_orbit() -> void:
         world_env.fog_enabled = not orbit_view
     print("[WanderingBlade] orbit view=", orbit_view)
 
+func zoom_orbit(delta: float) -> void:
+    orbit_zoom = clampf(orbit_zoom + delta, 1.3, 8.0)
+
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and event.keycode == KEY_O:
         toggle_orbit()
+    elif event is InputEventMouseButton and event.pressed and orbit_view:
+        if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+            zoom_orbit(-0.3)
+        elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+            zoom_orbit(0.3)
 
 # --- spherical navigation -------------------------------------------------
 # Mirrors planet_h() in art/gen/build_planet.py (continents + coast noise + ridges).
@@ -290,4 +299,4 @@ func _process(delta: float) -> void:
                        [chapter, "  ·  ORBIT" if orbit_view else ""],
                        "HP %d/%d   QI %d/%d   TECHNIQUE %s   KILLS %d" %
                        [max(0, hp), max_hp, int(qi), int(max_qi), technique, kills],
-                       region_at(player.position), ll, nearest, active_positions)
+                        region_at(player.position), ll, nearest, active_positions, orbit_zoom)
