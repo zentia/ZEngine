@@ -10,7 +10,7 @@ scene graph; the art is authored by AI through headless Blender (bpy scripts in
 | GLB | Spec | Generator |
 |---|---|---|
 | `assets/hero.glb` (detailed wuxia swordsman, 63 meshes / 10 materials) | `art/spec/hero.json` | `art/gen/build_hero.py` |
-| `assets/planet.glb` (Earth-like globe: continents, ridges, rivers, lakes, forests, 5 landmarks) | `art/spec/planet.json` | `art/gen/build_planet.py` |
+| `assets/planet.glb` (Earth-like globe with embedded 4K daymap texture, ridges, rivers, lakes, forests, 5 landmarks) | `art/spec/planet.json` | `art/gen/build_planet.py` |
 | `assets/warden.glb` | `art/spec/warden.json` | `art/gen/build_warden.py` |
 | `assets/courtyard.glb` (small courtyard sample, currently not instanced) | `art/spec/courtyard.json` | `art/gen/build_courtyard.py` |
 | `assets/world.glb` (flat-world predecessor, currently not instanced) | `art/spec/world.json` | `art/gen/build_world.py` |
@@ -22,6 +22,11 @@ blender -b --python projects/WanderingBlade/art/gen/build_planet.py -- \
 
 Copy the GLB into `games/wuxia/assets/` and let Godot import it (`.godot/` is
 gitignored, `*.glb.import` files are checked in).
+
+The sphere uses an equirectangular UV (`u=(lon+pi)/2pi`, `v=(lat+pi/2)/pi`) and
+`art/earth_daymap.jpg` (4096x2048 NASA Blue Marble-derived daymap, from
+`turban/webgl-earth`) as an Image Texture; the glTF exporter embeds it into the
+GLB, so Godot imports a `planet_earth_daymap.jpg*.ctex` automatically.
 
 ## Game logic
 
@@ -58,7 +63,7 @@ $G --headless --path games/wuxia --script res://tests/selftest.gd  # rule gate
 ```
 
 Expected: `WUXIA_DIRECTOR_READY ... wardens=6 planet=true radius=6371`,
-`WUXIA_ASSETS planet_meshes=20 hero_nodes=65 warden_nodes=12`,
+`WUXIA_ASSETS planet_meshes=13 hero_nodes=65 warden_nodes=12`,
 `WUXIA_RULES_OK=true ... globe_radius=6432 touch_joy=-1 touch_technique=Soft`
 with exit 0.
 The headless (dummy rendering driver) run may

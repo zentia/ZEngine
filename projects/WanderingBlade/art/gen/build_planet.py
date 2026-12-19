@@ -36,6 +36,18 @@ def material(name, rgba, roughness=0.85):
     return m
 
 
+def earth_material(tex_path):
+    """Real Earth daymap as an image texture, embedded into the GLB by glTF export."""
+    m = bpy.data.materials.new("Earth_Daymap")
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(str(tex_path), check_existing=True)
+    m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.9
+    return m
+
+
 def radial(lon, lat, radius=1.0):
     return Vector((math.cos(lat) * math.cos(lon),
                    math.cos(lat) * math.sin(lon), math.sin(lat))) * radius
@@ -107,12 +119,10 @@ def face_band(lon, lat, h, spec):
     return "grass"
 
 
-def build_sphere(spec, mats, root):
+def build_sphere(spec, earth_mat, root):
     p = spec["planet"]
     r, nl, na = p["radius"], p["lon_segments"], p["lat_segments"]
-    bands = ("sea", "coast", "river", "lake", "grass", "forest", "rock", "snow")
-    verts = []
-    faces_by_band = {k: [] for k in bands}
+    verts, faces = [], []
     for j in range(na + 1):
         lat = -math.pi / 2 + math.pi * j / na
         for i in range(nl + 1):
@@ -122,19 +132,22 @@ def build_sphere(spec, mats, root):
         for i in range(nl):
             a = j * (nl + 1) + i
             b, c, d = a + 1, a + nl + 2, a + nl + 1
-            lat = -math.pi / 2 + math.pi * (j + 0.5) / na
-            lon = -math.pi + 2 * math.pi * (i + 0.5) / nl
-            faces_by_band[face_band(lon, lat, planet_h(lon, lat, spec), spec)].append((a, b, c, d))
-    for key, faces in faces_by_band.items():
-        if not faces:
-            continue
-        mesh = bpy.data.meshes.new(f"Planet_{key}")
-        mesh.from_pydata(verts, [], faces)
-        mesh.update()
-        o = bpy.data.objects.new(f"Planet_{key}", mesh)
-        bpy.context.collection.objects.link(o)
-        o.data.materials.append(mats[key])
-        o.parent = root
+            faces.append((a, b, c, d))
+    mesh = bpy.data.meshes.new("Planet_Surface")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    # Equirectangular UV: u = (lon+pi)/2pi, v = (lat+pi/2)/pi (north at top).
+    uv = mesh.uv_layers.new(name="UVMap")
+    for poly in mesh.polygons:
+        for li in poly.loop_indices:
+            vi = mesh.loops[li].vertex_index
+            i = vi % (nl + 1)
+            j = vi // (nl + 1)
+            uv.data[li].uv = (i / nl, j / na)
+    o = bpy.data.objects.new("Planet_Surface", mesh)
+    bpy.context.collection.objects.link(o)
+    o.data.materials.append(earth_mat)
+    o.parent = root
 
 
 def build_forests(spec, mats, root):
@@ -208,12 +221,13 @@ def build_landmarks(spec, mats, root):
         cap.parent = root
 
 
-def build(spec):
+def build(spec, tex_path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = {k: material(k, v) for k, v in spec["palette"].items()}
+    earth_mat = earth_material(tex_path)
     root = bpy.data.objects.new(spec["name"], None)
     bpy.context.collection.objects.link(root)
-    build_sphere(spec, mats, root)
+    build_sphere(spec, earth_mat, root)
     build_forests(spec, mats, root)
     build_landmarks(spec, mats, root)
 
@@ -224,8 +238,9 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args(args_after_dashdash())
     spec = json.loads(pathlib.Path(a.spec).read_text())
+    tex_path = pathlib.Path(a.spec).resolve().parent.parent / spec["texture"]
     addon_utils.enable("io_scene_gltf2", default_set=False, persistent=False)
-    build(spec)
+    build(spec, tex_path)
     out = pathlib.Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(out),

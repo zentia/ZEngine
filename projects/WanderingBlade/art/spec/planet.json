@@ -3,6 +3,7 @@
   "name": "WanderingBlade_Planet",
   "description": "Earth-like globe: continents, mountain ridges, rivers, lakes, oceans, forests and radially aligned landmarks.",
   "units": "meters (render scale 1:1000 of Earth's 6371 km radius)",
+  "texture": "earth_daymap.jpg",
   "planet": {
     "radius": 6371.0,
     "earth_radius_km": 6371.0,
