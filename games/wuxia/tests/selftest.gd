@@ -35,7 +35,9 @@ func _process(_delta: float) -> bool:
     ok = ok and atmo != null and atmo.get_child_count() == 2
     ok = ok and atmo.get_child(0) is BackBufferCopy
     ok = ok and atmo.get_child(1).material is ShaderMaterial
-    ok = ok and main.atmo_pass != null and not main.atmo_pass.visible
+    # The app now starts in orbit (the spawn is inside landmark geometry).
+    ok = ok and main.orbit_view and main.camera_rig.orbit_view
+    ok = ok and main.atmo_pass != null and main.atmo_pass.visible
     var asm: ShaderMaterial = main.atmo_pass.material
     ok = ok and asm.get_shader_parameter("elev_lut") != null \
             and asm.get_shader_parameter("relief_scale") > 0.0
@@ -63,6 +65,10 @@ func _process(_delta: float) -> bool:
     var qi_btn = touch.buttons[4]
     touch._on_touch(qi_btn["pos"], true, 9)
     ok = ok and main.qi > 0.0
+    # Step back to third person so the toggle gates below start from their
+    # original state.
+    main.toggle_orbit()
+    ok = ok and not main.orbit_view and not main.atmo_pass.visible
     main.toggle_orbit()
     ok = ok and main.orbit_view and main.camera_rig.orbit_view
     ok = ok and main.atmo_pass.visible

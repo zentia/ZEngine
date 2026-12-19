@@ -122,7 +122,13 @@ joystick drags and button presses as an offline gate.
 mouse event toggling a button twice); buttons highlight gold while held.
 瞰 (or keyboard O) toggles a space orbit view (camera at 2.6 radii looking at
 the globe centre, fog off, far 60000) so the whole textured Earth is visible;
-toggle again to return to the third-person surface view.
+toggle again to return to the third-person surface view. **The app starts in
+orbit**: the spawn `(1.90, 0.60)` is the MOUNTAIN_GATE landmark anchor, so a
+close third-person camera would sit inside the 90-unit-tall landmark's coloured
+geometry and open on giant flat pink/purple/green polygons. The initial frame
+syncs `camera_rig.orbit_view`, the atmosphere pass, starfield sky/fog/ambient
+and camera uniforms in `_build_world()`; the third-person camera itself pulls
+back to `up*140 - north*160` so O shows the landmark and terrain in full.
 In orbit view the globe zoom is effectively unlimited: + / - buttons, pinch and
 mouse wheel all apply a constant *ratio* (`zoom_orbit()` multiplies by
 `exp(delta)`), from 1.25 radii (outside the largest atmosphere shell R+700 and

@@ -47,7 +47,10 @@ var surface_world: Node3D
 var surface_mode := false
 var _surface_from_orbit := false
 var atmo_pass: ColorRect
-var orbit_view := false
+# Start in orbit. The player spawn (1.90, 0.60) is the MOUNTAIN_GATE landmark
+# anchor; a close third-person camera there sits INSIDE the landmark's coloured
+# geometry and opens on giant flat pink/purple/green polygons.
+var orbit_view := true
 var orbit_zoom := 2.6
 var orbit_lon := 1.90
 var orbit_lat := 0.60
@@ -722,6 +725,12 @@ void fragment() {
     print("WUXIA_ASSETS planet_meshes=", meshes,
           " hero_nodes=", _count_nodes(hero),
           " warden_nodes=", _count_nodes(wardens[0]))
+    # Sync the initial orbit view before the first _process() frame: camera rig,
+    # atmosphere pass visibility, starfield sky/fog/ambient and its uniforms.
+    camera_rig.orbit_view = orbit_view
+    _sync_atmosphere_visibility()
+    _sync_orbit_environment(true)
+    sync_atmosphere_uniforms()
 
 func counter(attack: String, guard: String) -> float:
     if attack == "Hard" and guard == "Soft": return 1.5

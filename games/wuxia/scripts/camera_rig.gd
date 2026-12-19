@@ -36,7 +36,10 @@ func _process(delta: float) -> void:
     else:
         var b: Array = director.basis_at(up)
         var north: Vector3 = b[1]
-        var want := target.global_position + up * 22.0 - north * 16.0
+        # The spawn is a landmark anchor with 90-unit-tall, 36-wide landmark
+        # geometry: a 22/16 offset puts the camera inside it. Pull back past
+        # the landmark (and its 68-wide cap) so O shows terrain, not its walls.
+        var want := target.global_position + up * 140.0 - north * 160.0
         global_position = global_position.lerp(want, clamp(delta * 4.0, 0.0, 1.0))
         cam.far = 60000.0
         cam.look_at(target.global_position + up * 1.0, up)
