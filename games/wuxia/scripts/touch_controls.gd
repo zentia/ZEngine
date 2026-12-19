@@ -47,7 +47,8 @@ func _layout() -> void:
         {"id": "spin", "pos": Vector2(bx - 280, by - 110), "r": 30.0, "label": "转"},
         {"id": "surface", "pos": Vector2(bx - 200, by - 110), "r": 30.0, "label": "地"},
         {"id": "palace", "pos": Vector2(bx - 280, by - 30), "r": 30.0, "label": "宫"},
-        {"id": "landmark", "pos": Vector2(bx - 200, by - 30), "r": 30.0, "label": "景"}
+        {"id": "landmark", "pos": Vector2(bx - 200, by - 30), "r": 30.0, "label": "景"},
+        {"id": "borders", "pos": Vector2(bx - 280, by + 50), "r": 30.0, "label": "界"}
     ]
     for b in buttons:
         var id: String = b["id"]
@@ -188,5 +189,7 @@ func _press(id: String, down: bool) -> void:
             if down: director.toggle_surface()
         "landmark":
             if down: director.next_landmark()
+        "borders":
+            if down: director.toggle_country_labels()
         "palace":
             if down: director.goto_forbidden_city()

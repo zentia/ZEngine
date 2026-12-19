@@ -194,6 +194,11 @@ func _process(_delta: float) -> bool:
     ok = ok and sw.landmark_nodes.has("yangtze")
     var lm_node: Node3D = sw.landmark_nodes["yangtze"]
     ok = ok and lm_node != null and lm_node.visible
+    ok = ok and main.get_node_or_null("CountryBorders") != null
+    ok = ok and main.country_labels != null and main.country_labels.get_child_count() == 177
+    main.toggle_country_labels()
+    ok = ok and main.labels_on
+    main.toggle_country_labels()
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,

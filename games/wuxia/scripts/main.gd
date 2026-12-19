@@ -46,6 +46,8 @@ var cloud_shell: MeshInstance3D
 var surface_world: Node3D
 var surface_mode := false
 var landmark_index := 0
+var country_labels: Node3D
+var labels_on := false
 var _surface_from_orbit := false
 var atmo_pass: ColorRect
 # Start in orbit. The player spawn (1.90, 0.60) is the MOUNTAIN_GATE landmark
@@ -345,9 +347,12 @@ func toggle_surface() -> void:
         surface_world.visible = surface_mode
         var sc := surface_world.get_node_or_null("SurfaceCamera") as Camera3D
         if sc != null: sc.current = surface_mode
-    for n in ["Planet", "GeoDetails", "Clouds", "Atmosphere", "TerrainPatch"]:
+    for n in ["Planet", "GeoDetails", "Clouds", "Atmosphere", "TerrainPatch",
+              "CountryBorders"]:
         var node := get_node_or_null(n)
         if node != null: node.visible = not surface_mode
+    if country_labels != null:
+        country_labels.visible = labels_on and not surface_mode
     if player != null: player.visible = not surface_mode
     for w in wardens:
         w.visible = (not surface_mode) and w.active
@@ -389,6 +394,37 @@ func next_landmark() -> void:
     if surface_world == null: return
     landmark_index = (landmark_index + 1) % surface_world.LANDMARKS.size()
     goto_landmark(landmark_index)
+
+func toggle_country_labels() -> void:
+    labels_on = not labels_on
+    if country_labels != null:
+        country_labels.visible = labels_on and not surface_mode
+    print("[WanderingBlade] country labels=", labels_on)
+
+func _build_country_labels() -> void:
+    var f := FileAccess.open("res://assets/country_labels.json", FileAccess.READ)
+    if f == null: return
+    var d = JSON.parse_string(f.get_as_text())
+    if d == null: return
+    country_labels = Node3D.new()
+    country_labels.name = "CountryLabels"
+    add_child(country_labels)
+    var font := SystemFont.new()
+    for e in d:
+        var lab := Label3D.new()
+        lab.text = e["zh"] if e["zh"] != "" else e["en"]
+        lab.font = font
+        lab.font_size = 32
+        lab.pixel_size = 0.02
+        lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        lab.modulate = Color(0.95, 0.98, 1.0, 0.9)
+        var lon: float = float(e["lon"])
+        var lat: float = float(e["lat"])
+        var up := Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon))
+        lab.position = up * (PLANET_RADIUS + planet_h(lon, lat) + 90.0)
+        country_labels.add_child(lab)
+    country_labels.visible = false
+    print("[WanderingBlade] country labels built=", country_labels.get_child_count())
 
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and event.keycode == KEY_O:
@@ -528,6 +564,12 @@ func _build_world() -> void:
     var planet := (load("res://assets/planet.glb") as PackedScene).instantiate()
     planet.name = "Planet"
     add_child(planet)
+    var borders := (load("res://assets/country_borders.glb") as PackedScene)
+    if borders != null:
+        var b := borders.instantiate()
+        b.name = "CountryBorders"
+        add_child(b)
+    _build_country_labels()
     terrain_surface = planet.find_child("Planet_Surface", true, false) as MeshInstance3D
     if terrain_surface != null:
         var land := terrain_surface.mesh.surface_get_material(0) as StandardMaterial3D

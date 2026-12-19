@@ -117,6 +117,15 @@ assembly below remains as a fallback when the GLB is absent.
 
 ## Other Chinese landmarks (景 button)
 
+## All countries (界 button)
+
+`art/countries.geojson` (Natural Earth 110m, 177 countries) is baked by
+`art/gen/build_country_borders.py` into `assets/country_borders.glb`: 289 boundary
+rings as thin ribbons on the globe surface (matching the elevation LUT). The 界
+button toggles 177 `Label3D` country names (中文 via `SystemFont`, from
+`assets/country_labels.json`); borders are always visible in orbit view, labels
+only when enabled, and both are hidden in the 1:1 surface mode.
+
 景 cycles 天安门广场 (116.391 E / 39.905 N), 长江 (114.30 E / 30.20 N) and
 黄河 (114.90 E / 35.10 N), baked into local-metre GLBs by
 `art/gen/build_landmarks.py` from `art/spec/landmarks.json` and the Natural Earth
