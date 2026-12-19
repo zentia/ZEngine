@@ -92,8 +92,12 @@ func _process(_delta: float) -> bool:
     # Clipmap triangles must face up (+Y normals), or the ground is culled and
     # the 1:1 view shows nothing but blue sky and trees.
     var blk: ArrayMesh = main.surface_world.blocks.get_child(0).mesh
-    var nrm: PackedVector3Array = blk.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+    var barr: Array = blk.surface_get_arrays(0)
+    var nrm: PackedVector3Array = barr[Mesh.ARRAY_NORMAL]
     ok = ok and nrm.size() > 0 and nrm[0].y > 0.0
+    ok = ok and barr[Mesh.ARRAY_TEX_UV] != null
+    var tm: ShaderMaterial = main.surface_world.terrain_mat
+    ok = ok and tm != null and tm.get_shader_parameter("detail_tex") != null
     main.surface_world._process(0.016)
     ok = ok and absf(main.surface_world.surface_cam.global_position.y -
                      main.surface_world.local_pos.y - 22.0) < 1.0

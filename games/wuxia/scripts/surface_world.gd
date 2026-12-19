@@ -7,6 +7,7 @@ extends Node3D
 
 const EARTH_R := 6371000.0
 const REBUILD_DIST := 256.0
+const DETAIL_AMP := 45.0
 
 var director
 var touch
@@ -27,6 +28,7 @@ var daymap: Image
 var rebuild_accum := 0.0
 var first_person := false
 var last_dir := Vector2(0, 1)
+var terrain_mat: ShaderMaterial
 
 func _ready() -> void:
     _load_data()
@@ -46,6 +48,7 @@ func _ready() -> void:
     surface_cam.fov = 68.0
     surface_cam.far = 60000.0
     add_child(surface_cam)
+    _make_terrain_material()
     rebuild()
 
 func set_first_person(v: bool) -> void:
@@ -91,17 +94,42 @@ func altitude(lon: float, lat: float) -> float:
     var h: float = _lut_at(lon, lat) / 0.87 * 8848.0
     return maxf(0.0, h - 400.0)
 
+func _hash2(i: int, j: int) -> float:
+    return absf(fmod(sin(float(i) * 127.1 + float(j) * 311.7) * 43758.5453, 1.0))
+
+func _noise2(x: float, y: float) -> float:
+    var ix := floori(x)
+    var iy := floori(y)
+    var fx: float = x - float(ix)
+    var fy: float = y - float(iy)
+    fx = fx * fx * (3.0 - 2.0 * fx)
+    fy = fy * fy * (3.0 - 2.0 * fy)
+    return lerpf(lerpf(_hash2(ix, iy), _hash2(ix + 1, iy), fx),
+                 lerpf(_hash2(ix, iy + 1), _hash2(ix + 1, iy + 1), fx), fy)
+
+# Multi-octave value-noise relief on the fixed lon/lat grid (so floating-origin
+# recentring never shifts the terrain pattern), faded out with distance because
+# coarse outer clipmap rings cannot sample short wavelengths without aliasing.
 func fbm(x: float, z: float, amp: float) -> float:
-    return amp * (sin(x * 0.021) * cos(z * 0.017)
-                 + 0.45 * sin(x * 0.073 + z * 0.041)
-                 + 0.2 * cos(x * 0.19 - z * 0.13))
+    var ll := _lonlat_of(x, z)
+    # Base wavelength ~400 m, down to ~48 m at the finest octave: short enough
+    # to read as hills/gullies at eye height, still above the 10.7 m vertex
+    # spacing of the centre clipmap (no aliasing).
+    var u: float = ll.x * 16000.0
+    var v: float = ll.y * 16000.0
+    var n: float = 0.25 * (_noise2(u, v) - 0.5) \
+            + 0.30 * (_noise2(u * 2.03, v * 2.03) - 0.5) \
+            + 0.28 * (_noise2(u * 4.11, v * 4.11) - 0.5) \
+            + 0.17 * (_noise2(u * 8.23, v * 8.23) - 0.5)
+    var d: float = Vector2(x, z).length()
+    return amp * n * 2.0 * (1.0 - smoothstep(400.0, 1400.0, d))
 
 func curvature(x: float, z: float) -> float:
     return (x * x + z * z) / (2.0 * EARTH_R)
 
 func height_at_local(x: float, z: float) -> float:
     var ll := _lonlat_of(x, z)
-    return altitude(ll.x, ll.y) - curvature(x, z) + fbm(x, z, 6.0)
+    return altitude(ll.x, ll.y) - curvature(x, z) + fbm(x, z, DETAIL_AMP)
 
 func _day_color(lon: float, lat: float) -> Color:
     if daymap == null: return Color(0.3, 0.4, 0.3)
@@ -113,49 +141,167 @@ func _day_color(lon: float, lat: float) -> Color:
     var py := clampi(int((1.0 - v) * (h - 1)), 0, h - 1)
     return daymap.get_pixel(px, py)
 
+# Layered terrain material (Unity Terrain / UE Landscape style): the real
+# daymap is the albedo texture, slope and altitude blend rock/snow layers, and
+# multi-octave noise adds colour micro-variation and normal detail. Vertex
+# colours (one daymap pixel per ~16 m vertex) cannot resolve real terrain.
+# Periodic value noise so the 32 m detail tile has no visible seam.
+func _noise2p(x: float, y: float, period: int) -> float:
+    var ix := floori(x)
+    var iy := floori(y)
+    var fx: float = x - float(ix)
+    var fy: float = y - float(iy)
+    fx = fx * fx * (3.0 - 2.0 * fx)
+    fy = fy * fy * (3.0 - 2.0 * fy)
+    return lerpf(lerpf(_hash2(wrapi(ix, 0, period), wrapi(iy, 0, period)),
+                       _hash2(wrapi(ix + 1, 0, period), wrapi(iy, 0, period)), fx),
+                 lerpf(_hash2(wrapi(ix, 0, period), wrapi(iy + 1, 0, period)),
+                       _hash2(wrapi(ix + 1, 0, period), wrapi(iy + 1, 0, period)), fx), fy)
+
+func _make_detail_texture() -> ImageTexture:
+    var N := 256
+    var img := Image.create(N, N, false, Image.FORMAT_RGBA8)
+    for j in range(N):
+        for i in range(N):
+            var u: float = float(i) / float(N) * 16.0
+            var v: float = float(j) / float(N) * 16.0
+            var grain: float = 0.55 * _noise2p(u, v, 16) \
+                    + 0.28 * _noise2p(u * 2.0, v * 2.0, 32) \
+                    + 0.12 * _noise2p(u * 4.0, v * 4.0, 64) \
+                    + 0.05 * _noise2p(u * 8.0, v * 8.0, 128)
+            var speck: float = _noise2p(u * 16.0, v * 16.0, 256)
+            img.set_pixel(i, j, Color(clampf(grain * 1.6, 0.0, 1.0), speck, 0.0, 1.0))
+    # Mipmaps let the hardware average the tiling grain at grazing angles;
+    # without them a manual distance fade shows up as a horizontal colour band.
+    img.generate_mipmaps()
+    return ImageTexture.create_from_image(img)
+
+func _make_terrain_material() -> void:
+    var sh := Shader.new()
+    sh.code = """
+shader_type spatial;
+uniform sampler2D daymap : source_color, filter_linear, repeat_enable;
+uniform sampler2D detail_tex : filter_linear, repeat_enable;
+uniform float snow_line;
+uniform float detail_strength;
+
+varying vec2 v_uv;
+varying vec3 v_world;
+varying float v_alt;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+    float s = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; }
+    return s;
+}
+void vertex() {
+    v_uv = UV;
+    v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    v_alt = VERTEX.y;
+}
+void fragment() {
+    // The 4096x2048 daymap is ~9.7 km per pixel at 1:1 scale, so a whole
+    // local clipmap samples essentially ONE colour. All metre-scale detail
+    // has to come from layered procedural noise, as in a UE Landscape material.
+    vec3 base = texture(daymap, v_uv).rgb;
+    vec2 p = v_world.xz;
+    float macro = fbm(p * 0.0016);
+    float meso = fbm(p * 0.018);
+    float micro = vnoise(p * 0.22);
+    // NORMAL is view-space; derive the world-space geometric normal from
+    // screen derivatives so slope layers stay correct while turning.
+    vec3 wn = normalize(cross(dFdx(v_world), dFdy(v_world)));
+    if (wn.y < 0.0) wn = -wn;
+    float slope = 1.0 - clamp(wn.y, 0.0, 1.0);
+    // 32 m tiling detail texture (12.5 cm/texel): the metre-scale grass/soil
+    // grain that a global daymap cannot carry. Fade it with view distance so
+    // it never aliases into noise on the far clipmap rings.
+    vec2 duv = p * 0.03125;
+    vec3 dtex = texture(detail_tex, duv).rgb;
+    float fade = 1.0 - smoothstep(600.0, 3000.0,
+                                  length(p - CAMERA_POSITION_WORLD.xz));
+    float grain = mix(0.80, dtex.r, fade);
+    float speck = smoothstep(0.85, 0.98, dtex.g) * fade;
+    float t = clamp((meso - 0.35) * 1.4 + (micro - 0.5) * 0.5
+                    + (grain - 0.5) * 0.6 + 0.25, 0.0, 1.0);
+    vec3 grass = base * (0.70 + 0.80 * t) * (0.75 + 0.50 * grain);
+    vec3 soil = vec3(0.30, 0.24, 0.17) * (0.80 + 0.45 * macro)
+                * (0.75 + 0.50 * grain);
+    // Bare soil on steeper faces (slope-based layer), not just broad noise
+    // bands that compress into horizontal stripes at grazing angles.
+    float bare = clamp(smoothstep(0.06, 0.32, slope) * 0.65
+                       + smoothstep(0.45, 0.85, 1.0 - t + (micro - 0.5) * 0.5) * 0.20,
+                       0.0, 1.0);
+    vec3 ground = mix(grass, soil, bare);
+    ground = mix(ground, vec3(0.42, 0.39, 0.34) * (0.60 + 0.80 * grain), speck * 0.18);
+    float rock = smoothstep(0.08, 0.32, slope + (meso - 0.5) * 0.25);
+    vec3 rock_color = mix(vec3(0.26, 0.23, 0.20), vec3(0.50, 0.46, 0.40), macro * 1.5);
+    vec3 albedo = mix(ground, rock_color, rock);
+    float snow = smoothstep(snow_line, snow_line + 1400.0, v_alt + (macro - 0.5) * 900.0);
+    albedo = mix(albedo, vec3(0.90, 0.93, 0.97) * (0.90 + 0.18 * micro),
+                 snow * (1.0 - rock * 0.45));
+    ALBEDO = albedo;
+    ROUGHNESS = 0.93;
+    METALLIC = 0.0;
+    float e = 1.0;
+    float nx = vnoise((p + vec2(e, 0.0)) * 0.12) - vnoise((p - vec2(e, 0.0)) * 0.12);
+    float nz = vnoise((p + vec2(0.0, e)) * 0.12) - vnoise((p - vec2(0.0, e)) * 0.12);
+    vec3 wnoise = vec3(-nx, 0.0, -nz) * detail_strength * 6.0;
+    NORMAL = normalize(NORMAL + (INV_VIEW_MATRIX * vec4(wnoise, 0.0)).xyz);
+}
+"""
+    terrain_mat = ShaderMaterial.new()
+    terrain_mat.shader = sh
+    terrain_mat.set_shader_parameter("daymap", load("res://assets/planet_earth_daymap.jpg"))
+    terrain_mat.set_shader_parameter("detail_tex", _make_detail_texture())
+    terrain_mat.set_shader_parameter("snow_line", 4200.0)
+    terrain_mat.set_shader_parameter("detail_strength", 0.45)
+
 func _make_block(cx: float, cz: float, size: float, seg: int, detail: float) -> void:
     var st := SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     var step: float = size / float(seg)
     var verts := []
-    var cols := []
+    var uvs := []
     for j in range(seg + 1):
         var row := []
-        var crow := []
+        var urow := []
         for i in range(seg + 1):
             var x: float = cx - size / 2.0 + float(i) * step
             var z: float = cz - size / 2.0 + float(j) * step
             var ll := _lonlat_of(x, z)
             var y: float = altitude(ll.x, ll.y) - curvature(x, z) + fbm(x, z, detail)
             row.append(Vector3(x, y, z))
-            # Daymap pixels are sRGB; vertex colours are linear, otherwise the
-            # 1.6-energy sun washes the terrain out to a pale white-green.
-            crow.append(_day_color(ll.x, ll.y).srgb_to_linear())
+            # glTF/daymap equirect convention: v=0 at the north pole.
+            urow.append(Vector2((ll.x + PI) / (2.0 * PI),
+                                1.0 - (ll.y + PI * 0.5) / PI))
         verts.append(row)
-        cols.append(crow)
+        uvs.append(urow)
     for j in range(seg):
         for i in range(seg):
             var a: Vector3 = verts[j][i]
             var b: Vector3 = verts[j][i + 1]
             var c: Vector3 = verts[j + 1][i + 1]
             var d: Vector3 = verts[j + 1][i]
-            var ca: Color = cols[j][i]
-            var cb: Color = cols[j][i + 1]
-            var cc: Color = cols[j + 1][i + 1]
-            var cd: Color = cols[j + 1][i]
-            st.set_color(ca); st.add_vertex(a)
-            st.set_color(cb); st.add_vertex(b)
-            st.set_color(cc); st.add_vertex(c)
-            st.set_color(ca); st.add_vertex(a)
-            st.set_color(cc); st.add_vertex(c)
-            st.set_color(cd); st.add_vertex(d)
+            st.set_uv(uvs[j][i]); st.add_vertex(a)
+            st.set_uv(uvs[j][i + 1]); st.add_vertex(b)
+            st.set_uv(uvs[j + 1][i + 1]); st.add_vertex(c)
+            st.set_uv(uvs[j][i]); st.add_vertex(a)
+            st.set_uv(uvs[j + 1][i + 1]); st.add_vertex(c)
+            st.set_uv(uvs[j + 1][i]); st.add_vertex(d)
     st.generate_normals()
     var mi := MeshInstance3D.new()
     mi.mesh = st.commit()
-    var mat := StandardMaterial3D.new()
-    mat.vertex_color_use_as_albedo = true
-    mat.roughness = 0.92
-    mi.material_override = mat
+    mi.material_override = terrain_mat
     blocks.add_child(mi)
 
 func _tree_mesh() -> ArrayMesh:
@@ -208,17 +354,19 @@ func _build_trees() -> void:
 func rebuild() -> void:
     for c in blocks.get_children():
         c.queue_free()
-    # 3-level clipmap: centre 512 m blocks (8 m/vertex), then 2 km, then 8 km.
+    # 3-level clipmap: centre 512 m blocks (~10.7 m/vertex), then 2 km, then
+    # 8 km. Every level uses the SAME height function; fbm() fades its short
+    # wavelengths by distance, so the rings join without seams or aliasing.
     for j in range(-1, 1):
         for i in range(-1, 1):
-            _make_block(float(i) * 512.0 + 256.0, float(j) * 512.0 + 256.0, 512.0, 32, 6.0)
+            _make_block(float(i) * 512.0 + 256.0, float(j) * 512.0 + 256.0, 512.0, 48, DETAIL_AMP)
     for j in range(-2, 2):
         for i in range(-2, 2):
             if absi(i) <= 1 and absi(j) <= 1: continue
-            _make_block(float(i) * 2048.0, float(j) * 2048.0, 2048.0, 16, 2.0)
+            _make_block(float(i) * 2048.0, float(j) * 2048.0, 2048.0, 20, DETAIL_AMP)
     for j in range(-2, 2):
         for i in range(-2, 2):
-            _make_block(float(i) * 8192.0, float(j) * 8192.0, 8192.0, 8, 0.0)
+            _make_block(float(i) * 8192.0, float(j) * 8192.0, 8192.0, 8, DETAIL_AMP)
     _build_trees_again()
 
 func _build_trees_again() -> void:

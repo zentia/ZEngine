@@ -50,8 +50,11 @@ plus local LOD/clipmap terrain - a separate, much larger effort.
 [scripts/surface_world.gd](scripts/surface_world.gd) implements that next step:
 the real Earth radius (6.371e6 m) is kept as double lon/lat, while ALL render
 coordinates are local to the player (metre scale, float32-safe). Three clipmap
-levels (512 m / 2 km / 8 km blocks) sample the real elevation LUT plus fBm
-detail, colour vertices from the real daymap, and place 20 m MultiMesh trees on
+levels (512 m / 48 seg, 2 km / 20 seg, 8 km / 8 seg) share ONE height field:
+real metre-scale elevation from the LUT, Earth curvature, and a 4-octave
+value-noise relief (400 m down to 48 m wavelength) fixed to the lon/lat grid
+so floating-origin recentring never shifts the pattern; short wavelengths fade
+with distance to avoid aliasing on coarse rings. 20 m MultiMesh trees sit on
 green biome pixels. Moving 256 m recentres the origin and rebuilds blocks
 (floating origin). 地 toggles this mode vs. the global orbit preview; joystick
 or WASD walks, Shift sprints.
@@ -64,9 +67,15 @@ reach a human-scale perspective. Zooming out reverses the chain: first person
 `1:1 SURFACE · FIRST PERSON` and `EYE 1.7 m / ELEV ... m` instead of the orbit
 ZOOM/ALT, with lon/lat taken from the floating-origin player.
 Clipmap triangles wind with +Y normals (an inverted winding culled the ground
-and left only blue sky and trees), and daymap pixels are converted
-sRGB→linear before being written as vertex colours so the 1.6-energy sun does
-not wash the terrain out to pale green.
+and left only blue sky and trees) and carry equirect UVs. The 4096x2048 daymap
+is ~9.7 km per pixel at 1:1 scale, so a local clipmap samples essentially one
+colour: the ground uses a layered spatial `ShaderMaterial` (Unity Terrain / UE
+Landscape style) with the daymap as `source_color` texture, a periodic 256x256
+detail texture tiling every 32 m (12.5 cm/texel, generated at runtime with
+mipmaps), slope-based bare-soil/rock and altitude-based snow layers, plus
+noise-driven normal perturbation. World-space slope comes from screen
+derivatives (`dFdx/dFdy`) because `NORMAL` is view-space; mipmaps avoid the
+horizontal colour band a manual distance fade used to produce.
 The surface has smooth normals and a constant sea level; sea/coast/river/lake
 faces use a second `Earth_Ocean` material on the same daymap (roughness 0.22,
 metallic 0.15) for a water-like sheen instead of faceted blue blocks.
