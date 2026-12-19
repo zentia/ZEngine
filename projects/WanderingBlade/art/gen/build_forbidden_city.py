@@ -23,13 +23,16 @@ def args_after_dashdash():
     return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
-def material(name, rgba, roughness=0.85, metallic=0.0):
+def material(name, tex_path, roughness=0.85, metallic=0.0):
     m = bpy.data.materials.new(name)
-    m.diffuse_color = tuple(rgba)
     m.use_nodes = True
     bsdf = m.node_tree.nodes.get("Principled BSDF")
+    if tex_path is not None and tex_path.exists():
+        tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(str(tex_path), check_existing=True)
+        tex.extension = "REPEAT"
+        m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
     if bsdf:
-        bsdf.inputs["Base Color"].default_value = tuple(rgba)
         bsdf.inputs["Roughness"].default_value = roughness
         bsdf.inputs["Metallic"].default_value = metallic
     return m
@@ -57,10 +60,24 @@ class MeshBuilder:
         self.v.extend((tuple(a), tuple(b), tuple(c), tuple(d)))
         self.f.append((base, base + 1, base + 2, base + 3))
 
-    def commit(self, root):
+    def commit(self, root, tile):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.v, [], self.f)
         mesh.update()
+        # World-scale triplanar-ish UV so the tiling texture keeps a constant
+        # physical size on walls, roofs, floors and water.
+        uv = mesh.uv_layers.new(name="UVMap")
+        for poly in mesh.polygons:
+            n = poly.normal
+            for li in poly.loop_indices:
+                co = mesh.vertices[mesh.loops[li].vertex_index].co
+                if abs(n.z) >= 0.5:
+                    u, v = co.x / tile, co.y / tile
+                elif abs(n.x) >= 0.5:
+                    u, v = co.y / tile, co.z / tile
+                else:
+                    u, v = co.x / tile, co.z / tile
+                uv.data[li].uv = (u, v)
         o = bpy.data.objects.new(self.name, mesh)
         bpy.context.collection.objects.link(o)
         o.data.materials.append(self.mat)
@@ -106,12 +123,18 @@ def hip_roof(gold, ridge, cx, cy, w, d, eave_y, ridge_y, lift, tile_spacing):
             ridge.box((cx + s * (rhw - k * 1.6), cy, ridge_y + 0.9), (0.9, 0.9, 0.9))
 
 
-def build(spec):
+def build(spec, tex_dir):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     L, D = spec["layout"], spec["detail"]
-    mats = {k: material(k, v, roughness=(0.45 if k == "gold" else 0.85),
-                        metallic=(0.25 if k == "gold" else 0.0))
-            for k, v in spec["palette"].items()}
+    tiles = {"gold": 4.0, "painting": 3.0, "pave": 2.0, "stone": 2.0,
+             "red": 6.0, "wood": 2.0, "water": 8.0}
+    texmap = {"gold": "gold_tiles", "painting": "painting", "pave": "pave",
+              "stone": "stone", "red": "red_wall", "wood": "wood", "water": "water"}
+    mats = {}
+    for k in spec["palette"]:
+        p = tex_dir / (texmap.get(k, k) + ".png")
+        mats[k] = material(k, p, roughness=(0.45 if k == "gold" else 0.85),
+                           metallic=(0.25 if k == "gold" else 0.0))
     B = {k: MeshBuilder("FC_" + k, m) for k, m in mats.items()}
     red, gold, paint, stone, wood = (B[k] for k in ("red", "gold", "painting", "stone", "wood"))
 
@@ -236,18 +259,20 @@ def build(spec):
     root = bpy.data.objects.new(spec["name"], None)
     bpy.context.collection.objects.link(root)
     for b in B.values():
-        b.commit(root)
+        b.commit(root, tiles.get(b.name.replace("FC_", ""), 4.0))
     return root
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True)
+    ap.add_argument("--textures", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(args_after_dashdash())
     spec = json.loads(pathlib.Path(a.spec).read_text())
+    tex_dir = pathlib.Path(a.textures).resolve()
     addon_utils.enable("io_scene_gltf2", default_set=False, persistent=False)
-    build(spec)
+    build(spec, tex_dir)
     out = pathlib.Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(out),

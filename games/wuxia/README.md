@@ -109,6 +109,10 @@ windows, three-tier 须弥座 terrace and balustrades), 961 x 753 m palace walls
 corner towers, the full central axis (午门/太和门/中和殿/保和殿/乾清宫/御花园),
 金水桥 + 内金水河 + 筒子河, and 金砖广场 paving covering the terrain colours,
 merged into 7 material meshes (11544 faces). The parametric
+Each material now uses a 512x512 tiling texture baked by
+`art/gen/build_palace_textures.py` (glazed 瓦垄, 青绿旋子彩画, 金砖, 汉白玉,
+朱红墙, 木纹, 水面); `build_forbidden_city.py` adds world-scale triplanar UVs
+so the textures keep a constant physical size. The parametric
 assembly below remains as a fallback when the GLB is absent.
 
 [scripts/forbidden_city.gd](scripts/forbidden_city.gd) builds a metre-scale
