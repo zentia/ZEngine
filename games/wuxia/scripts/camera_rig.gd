@@ -28,6 +28,9 @@ func _process(delta: float) -> void:
             var new_dir := cur_dir.slerp(dir, t)
             var new_r: float = maxf(min_r, lerpf(global_position.length(), want_r, t))
             global_position = new_dir * new_r
+        # Near plane follows altitude: at 100000 radii the default 0.05 near
+        # would waste almost all depth precision on the huge far plane.
+        cam.near = clampf(director.orbit_alt() * 0.02, 0.05, 100000.0)
         cam.far = maxf(60000.0, float(director.orbit_zoom) * r * 1.6)
         cam.look_at(Vector3.ZERO, Vector3(0, 1, 0))
     else:
@@ -37,3 +40,7 @@ func _process(delta: float) -> void:
         global_position = global_position.lerp(want, clamp(delta * 4.0, 0.0, 1.0))
         cam.far = 60000.0
         cam.look_at(target.global_position + up * 1.0, up)
+        cam.near = 0.05
+        cam.far = 60000.0
+    # Same-frame uniform sync for the full-screen atmosphere pass.
+    director.sync_atmosphere_uniforms()

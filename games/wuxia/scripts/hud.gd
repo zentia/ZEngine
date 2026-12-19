@@ -16,7 +16,7 @@ func _ready() -> void:
     add_child(status)
     region_label = Label.new()
     region_label.position = Vector2(24, 76)
-    region_label.text = "MOUNTAIN GATE   LAT 0  LON 0   NEAREST -   ZOOM 2.600"
+    region_label.text = "MOUNTAIN GATE   LAT 0  LON 0   NEAREST -   ZOOM 2.600   ALT 10194 km"
     add_child(region_label)
     minimap = Control.new()
     minimap.set_script(load("res://scripts/minimap.gd"))
@@ -29,7 +29,10 @@ func set_status(title_text: String, status_text: String, region: String,
     if title != null: title.text = title_text
     if status != null: status.text = status_text
     if region_label != null:
-        region_label.text = "%s   LAT %.1f  LON %.1f   NEAREST %.1f   ZOOM %.3f" % \
-            [region, rad_to_deg(lonlat.y), rad_to_deg(lonlat.x), nearest, zoom]
+        # 1 render unit = 1 km of real Earth; show both the zoom ratio (useful
+        # when zooming out to 100000 radii) and the altitude in Earth km.
+        var alt: float = (zoom - 1.0) * 6371.0
+        region_label.text = "%s   LAT %.1f  LON %.1f   NEAREST %.1f   ZOOM %.3f   ALT %.0f km" % \
+            [region, rad_to_deg(lonlat.y), rad_to_deg(lonlat.x), nearest, zoom, alt]
     if minimap != null:
         minimap.set_state(lonlat, wardens)

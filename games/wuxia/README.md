@@ -25,7 +25,8 @@ blender -b --python projects/WanderingBlade/art/gen/build_planet.py -- \
 Copy the GLB into `games/wuxia/assets/` and let Godot import it (`.godot/` is
 gitignored, `*.glb.import` files are checked in).
 
-The sphere uses an equirectangular UV (`u=(lon+pi)/2pi`, `v=(lat+pi/2)/pi`) and
+The sphere uses an equirectangular UV (`u=(lon+pi)/2pi`, `v=1-(lat+pi/2)/pi`
+in the imported glTF; the Blender generator writes `v=(lat+pi/2)/pi`) and
 `art/earth_daymap.jpg` (4096x2048 NASA Blue Marble-derived daymap, from
 `turban/webgl-earth`) as an Image Texture; the glTF exporter embeds it into the
 GLB, so Godot imports a `planet_earth_daymap.jpg*.ctex` automatically.
@@ -62,6 +63,22 @@ The surface has smooth normals and a constant sea level; sea/coast/river/lake
 faces use a second `Earth_Ocean` material on the same daymap (roughness 0.22,
 metallic 0.15) for a water-like sheen instead of faceted blue blocks.
 
+**Close-range terrain LOD.** The 288x144 grid (~139 units/cell) and 4K daymap
+blur badly inside 1.75 radii, so `main.gd` adds a runtime LOD inside `0.75 * R`
+altitude (the band reachable by the 1.25R minimum orbit zoom). It (1) overrides
+the land surface with a spatial detail shader (one-texel unsharp mask +
+3-octave ridged noise + tangent-space normal perturbation) and (2) builds a
+64x64 `TerrainPatch` around `orbit_lon/lat`. Patch heights are bilinearly
+interpolated from a cached 289x145 elevation LUT identical to the GLB's
+generator, plus 3 octaves of micro-relief and a 25-unit clearance; UVs match
+the flipped glTF convention above, so the patch sits on the original surface
+with no seam. The span adapts to altitude (`alt/R * 3`, 0.05..0.25 rad) and
+the patch rebuilds only when the focus moves or the span changes by >25%, so
+dragging/zooming stays cheap. Outside the band both the override and patch are
+off and the whole-globe view is byte-for-byte the original GLB; the 1:1
+surface mode also hides the patch. `selftest.gd` asserts the patch toggle and
+the cached height grid.
+
 ## Game logic
 
 `scenes/main.tscn` holds one `Main` node with [scripts/main.gd](scripts/main.gd),
@@ -92,20 +109,52 @@ toggle again to return to the third-person surface view.
 In orbit view the globe zoom is effectively unlimited: + / - buttons, pinch and
 mouse wheel all apply a constant *ratio* (`zoom_orbit()` multiplies by
 `exp(delta)`), from 1.25 radii (outside the largest atmosphere shell R+700 and
-far enough for the 4K daymap to have usable resolution) to 100000 radii;
-camera far grows with the zoom. HUD shows ZOOM.
-Orbit view also swaps the sky to a `PanoramaSkyMaterial` using
-`assets/starfield.png` (4096x2048 galaxy starfield) for a universe backdrop,
-with flat ambient light; the surface view keeps the procedural blue sky.
+far enough for the 4K daymap to have usable resolution) to 100000 radii.
+`camera_rig.gd` slerps the radial direction (never a 3D chord through the
+globe), clamps the radius to 1.25R, and grows `cam.far` with the zoom while
+`cam.near` follows the altitude; `rotate_orbit()` scales its angular step with
+altitude. Pressing + at the closest zoom lands in the 1:1 surface mode above.
+`orbit_alt()` gives the altitude in world units (1 unit = 1 km of real Earth)
+and the HUD shows both `ZOOM` and `ALT ... km` (`hud.gd`). Below 2% of the
+radius the blue procedural sky and distance fog are restored
+(`_sync_orbit_environment()`); above it the orbit view swaps to a
+`PanoramaSkyMaterial` using `assets/starfield.png` (4096x2048 galaxy starfield)
+for a universe backdrop, with dim blue ambient light. The surface view keeps
+the procedural blue sky. `selftest.gd` asserts the zoom bounds, the slerp
+radius clamp, the surface landing and the close-range LOD.
 A cloud shell uses `assets/clouds_rgba.png`, baked by
 `art/gen/convert_clouds.py` from the indexed `art/clouds.png` (PLTE + tRNS):
 the tRNS alpha is the cloud amount, not the near-white palette RGB. Godot reads
 it as a transparent `StandardMaterial3D` albedo texture and rotates it slowly;
-a slightly larger `cull_front` additive Fresnel shell draws the blue rim.
-The atmosphere is three concentric additive shells (R+120 / +320 / +700) with
-decreasing alpha and a cyan-to-deep-blue gradient plus `sun_dir` modulation, so
-the limb fades smoothly into space instead of a single hard-edged film. The
-cloud shell sits at R+180 so its grazing edge no longer forms a visible ring.
+the cloud shell sits at R+180 so its grazing edge forms no visible ring. It uses
+`SHADING_MODE_PER_PIXEL` (not unshaded), so clouds go dark on the night side.
+
+Atmospheric lighting is a **deferred-style full-screen pass**, not stacked
+geometry: `Atmosphere` is a `CanvasLayer` (layer -1, behind the HUD) holding a
+`BackBufferCopy` and a full-rect `ColorRect` with a `canvas_item` shader reading
+`hint_screen_texture`. Godot 4.3 has no global deferred rendering method
+(Forward+ is clustered forward), so this is the screen-space lighting pass for
+the atmosphere: a **thin-shell single-scattering integral** (32 steps), with the
+globe as a perfect sphere providing analytic depth. The shell is `0.032 * R`
+thick with `H = shell/3` density scale height; the sphere only bounds the
+integration interval, and the chord length vanishes continuously at its
+silhouette, so no projected ring can appear. Per step it accumulates
+`exp(-h/H) * soft_occlusion * wide_day_ramp`, then applies a Rayleigh-like
+phase, a bounded `1 - exp(-acc/380)` response, an aerial-perspective mask that
+grows towards the limb, twilight warmth near the terminator and a
+camera-height fade. `SUN_DIR` is shared by the `DirectionalLight3D` (aligned via
+`Quaternion(Vector3(0,0,-1), -SUN_DIR)`, energy 1.6), the scattering pass and a
+dim blue orbit ambient, so the day/night terminator is consistent everywhere;
+the terminator crosses the initial orbit view (~69 deg from the sun). An earlier
+R+1100 shell projected its silhouette into a giant detached blue ring at some
+zooms, and a stale camera uniform while zooming displaced it further. Camera
+basis, FOV, aspect and `orbit_view` strength are synced by
+`main.gd::sync_atmosphere_uniforms()` right after `camera_rig.gd` moves the
+camera, so the pass never renders with last frame's `cam_pos`. Three additive
+`cull_front` shells were used before (R+120 / +320 / +700); each drew its own
+`rim^5` silhouette and stacked into hard concentric rings. The pass is hidden
+on the surface view; `selftest.gd` asserts its structure and orbit-only
+visibility.
 It is rotatable too: single-finger drag (or arrow keys) changes orbit lon/lat,
 and 转 / keyboard R toggles slow auto-spin; `rotate_orbit()` clamps latitude.
 Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`,

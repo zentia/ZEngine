@@ -29,9 +29,13 @@ func _process(_delta: float) -> bool:
     ok = ok and main.get_node_or_null("SurfaceWorld") != null
     ok = ok and main.get_node_or_null("Atmosphere") != null
     ok = ok and main.cloud_shell.material_override is StandardMaterial3D
+    # Atmosphere is one full-screen deferred-style pass, not stacked shells.
     var atmo = main.get_node_or_null("Atmosphere")
-    ok = ok and atmo != null and atmo.get_child_count() == 3
-    ok = ok and atmo.get_child(0).material_override is ShaderMaterial
+    ok = ok and atmo is CanvasLayer
+    ok = ok and atmo != null and atmo.get_child_count() == 2
+    ok = ok and atmo.get_child(0) is BackBufferCopy
+    ok = ok and atmo.get_child(1).material is ShaderMaterial
+    ok = ok and main.atmo_pass != null and not main.atmo_pass.visible
 
     # Spherical navigation: moving along a tangent keeps us on the globe.
     var p0: Vector3 = main.player.position
@@ -58,8 +62,10 @@ func _process(_delta: float) -> bool:
     ok = ok and main.qi > 0.0
     main.toggle_orbit()
     ok = ok and main.orbit_view and main.camera_rig.orbit_view
+    ok = ok and main.atmo_pass.visible
     main.toggle_orbit()
     ok = ok and not main.orbit_view
+    ok = ok and not main.atmo_pass.visible
     # Orbit button must toggle exactly once (no duplicate mouse/touch events).
     var orbit_btn = touch.buttons[6]
     touch._on_touch(orbit_btn["pos"], true, 10)
@@ -78,6 +84,7 @@ func _process(_delta: float) -> bool:
     main.orbit_zoom = 2.6
     main.toggle_surface()
     ok = ok and main.surface_mode
+    ok = ok and not main.atmo_pass.visible  # no space scattering on the ground
     ok = ok and main.surface_world.get_node_or_null("SurfacePlayer/SurfaceHero") != null
     main.surface_world._process(0.016)
     ok = ok and absf(main.surface_world.surface_cam.global_position.y -
@@ -112,6 +119,17 @@ func _process(_delta: float) -> bool:
     ok = ok and main.orbit_spin
     touch._on_touch(spin_btn["pos"], false, 12)
     main.toggle_spin()
+    # Close-range terrain LOD: patch on inside 0.75R, off in the whole-globe
+    # view. toggle_surface() leaves orbit_view off, so restore it first.
+    main.orbit_view = true
+    main.orbit_zoom = 1.05708
+    main._sync_terrain_detail()
+    ok = ok and main.terrain_patch != null and main.terrain_patch.visible
+    ok = ok and main.terrain_patch.mesh != null and main.terrain_patch.mesh.get_surface_count() == 1
+    ok = ok and main._height_grid.size() == 289 * 145
+    main.orbit_zoom = 2.6
+    main._sync_terrain_detail()
+    ok = ok and not main.terrain_patch.visible
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,

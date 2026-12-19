@@ -47,3 +47,6 @@
 [submodule "engine/Libraries/GPUParticle"]
 	path = engine/Libraries/GPUParticle
 	url = https://github.com/zentia/GPUParticle.git
+[submodule "external/godot"]
+	path = external/godot
+	url = https://github.com/godotengine/godot.git
