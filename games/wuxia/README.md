@@ -43,6 +43,17 @@ Scale boundary: geometry is rendered at 1:1000 (R=6371 m stands for 6371 km);
 lon/lat, elevation, rivers, daymap and biome masks are real Earth data. A true
 1:1 metre-scale radius with visible single trees/rivers needs floating-origin
 plus local LOD/clipmap terrain - a separate, much larger effort.
+
+## 1:1 surface mode (地 button)
+
+[scripts/surface_world.gd](scripts/surface_world.gd) implements that next step:
+the real Earth radius (6.371e6 m) is kept as double lon/lat, while ALL render
+coordinates are local to the player (metre scale, float32-safe). Three clipmap
+levels (512 m / 2 km / 8 km blocks) sample the real elevation LUT plus fBm
+detail, colour vertices from the real daymap, and place 20 m MultiMesh trees on
+green biome pixels. Moving 256 m recentres the origin and rebuilds blocks
+(floating origin). 地 toggles this mode vs. the global orbit preview; joystick
+or WASD walks, Shift sprints.
 The surface has smooth normals and a constant sea level; sea/coast/river/lake
 faces use a second `Earth_Ocean` material on the same daymap (roughness 0.22,
 metallic 0.15) for a water-like sheen instead of faceted blue blocks.

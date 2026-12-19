@@ -33,6 +33,8 @@ var sky_ground: Sky
 var sky_space: Sky
 var camera_rig: Node3D
 var cloud_shell: MeshInstance3D
+var surface_world: Node3D
+var surface_mode := false
 var orbit_view := false
 var orbit_zoom := 2.6
 var orbit_lon := 1.90
@@ -82,6 +84,27 @@ func rotate_orbit(dlon: float, dlat: float) -> void:
 func toggle_spin() -> void:
     orbit_spin = not orbit_spin
     print("[WanderingBlade] orbit spin=", orbit_spin)
+
+func toggle_surface() -> void:
+    surface_mode = not surface_mode
+    if camera_rig != null:
+        var orbit_cam := camera_rig.get_child(0) as Camera3D
+        if orbit_cam != null: orbit_cam.current = not surface_mode
+    if surface_world != null:
+        surface_world.visible = surface_mode
+        var sc := surface_world.get_node_or_null("SurfaceCamera") as Camera3D
+        if sc != null: sc.current = surface_mode
+    for n in ["Planet", "GeoDetails", "Clouds", "Atmosphere"]:
+        var node := get_node_or_null(n)
+        if node != null: node.visible = not surface_mode
+    if player != null: player.visible = not surface_mode
+    for w in wardens:
+        w.visible = (not surface_mode) and w.active
+    if world_env != null:
+        world_env.sky = sky_ground
+        world_env.fog_enabled = not surface_mode
+    orbit_view = false
+    print("[WanderingBlade] surface mode=", surface_mode)
 
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and event.keycode == KEY_O:
@@ -314,6 +337,17 @@ void fragment() {
     touch.director = self
     hud.add_child(touch)
     player.touch = touch
+
+    # True 1:1 surface mode (floating origin + local clipmap), hidden until
+    # the 地 button is pressed.
+    var surface := Node3D.new()
+    surface.name = "SurfaceWorld"
+    surface.set_script(load("res://scripts/surface_world.gd"))
+    surface.director = self
+    surface.touch = touch
+    surface.visible = false
+    add_child(surface)
+    surface_world = surface
 
     var meshes := 0
     for n in planet.find_children("*", "MeshInstance3D", true, false):

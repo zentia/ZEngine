@@ -26,6 +26,7 @@ func _process(_delta: float) -> bool:
     ok = ok and main.counter("Hard", "Hard") == 1.0
     ok = ok and main.get_node_or_null("Clouds") != null
     ok = ok and main.get_node_or_null("GeoDetails") != null
+    ok = ok and main.get_node_or_null("SurfaceWorld") != null
     ok = ok and main.get_node_or_null("Atmosphere") != null
     ok = ok and main.cloud_shell.material_override is StandardMaterial3D
     var atmo = main.get_node_or_null("Atmosphere")
@@ -75,6 +76,10 @@ func _process(_delta: float) -> bool:
     ok = ok and main.orbit_zoom < 2.6
     touch._on_touch(zin["pos"], false, 11)
     main.orbit_zoom = 2.6
+    main.toggle_surface()
+    ok = ok and main.surface_mode
+    main.toggle_surface()
+    ok = ok and not main.surface_mode
     main.zoom_orbit(2.0)
     ok = ok and main.orbit_zoom > 15.0
     main.zoom_orbit(100.0)

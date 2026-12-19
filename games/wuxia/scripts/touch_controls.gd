@@ -44,7 +44,8 @@ func _layout() -> void:
         {"id": "orbit", "pos": Vector2(bx - 200, by - 210), "r": 34.0, "label": "瞰"},
         {"id": "zoom_in", "pos": Vector2(bx - 280, by - 270), "r": 30.0, "label": "+"},
         {"id": "zoom_out", "pos": Vector2(bx - 280, by - 190), "r": 30.0, "label": "-"},
-        {"id": "spin", "pos": Vector2(bx - 280, by - 110), "r": 30.0, "label": "转"}
+        {"id": "spin", "pos": Vector2(bx - 280, by - 110), "r": 30.0, "label": "转"},
+        {"id": "surface", "pos": Vector2(bx - 200, by - 110), "r": 30.0, "label": "地"}
     ]
     for b in buttons:
         var id: String = b["id"]
@@ -164,3 +165,5 @@ func _press(id: String, down: bool) -> void:
             if down: director.zoom_orbit(0.25)
         "spin":
             if down: director.toggle_spin()
+        "surface":
+            if down: director.toggle_surface()
