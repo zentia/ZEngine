@@ -19,7 +19,9 @@ func _process(delta: float) -> void:
         var dir := Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon))
         var r: float = float(director.PLANET_RADIUS)
         var want_r: float = r * float(director.orbit_zoom)
-        var min_r: float = r * 1.25
+        # Above the tallest exaggerated terrain (435 m = 0.068R) so the camera
+        # never clips into mountains while continuously zooming in.
+        var min_r: float = r * 1.07
         var t: float = clampf(delta * 3.0, 0.0, 1.0)
         if global_position.length() < 1.0:
             global_position = dir * want_r

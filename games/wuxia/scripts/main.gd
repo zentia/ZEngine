@@ -9,12 +9,13 @@ const PLANET_RADIUS := 6371.0
 # the atmospheric scattering pass. Chosen so the terminator crosses the initial
 # orbit view (visible hemisphere ~69 deg from the sun), not a flat-lit disc.
 const SUN_DIR := Vector3(-0.11, 0.955, 0.27)
-# Continuous zoom bounds, expressed as multiples of the planet radius. The
-# lower bound keeps the orbit camera outside every shell (largest atmosphere
-# shell is R+700) and far enough that the 4K daymap has usable resolution;
-# closer terrain is served by the 1:1 surface mode (地 button).
-const ORBIT_MIN_ZOOM := 1.25
+# Continuous zoom bounds, expressed as multiples of the planet radius. Zooming
+# in past ORBIT_MIN_ZOOM starts a continuous LANDING (camera keeps approaching
+# the surface) instead of jumping straight into the 1:1 surface mode.
+const ORBIT_MIN_ZOOM := 1.02
 const ORBIT_MAX_ZOOM := 100000.0
+const LANDING_TIME := 2.5
+const LANDING_MIN_ZOOM := 1.0005
 const EARTH_RADIUS_KM := 6371.0
 # Region anchors in Blender lon/lat (see art/spec/planet.json).
 const REGIONS := {
@@ -48,6 +49,8 @@ var surface_mode := false
 var landmark_index := 0
 var country_labels: Node3D
 var labels_on := false
+var landing_active := false
+var landing_t := 0.0
 var _surface_from_orbit := false
 var atmo_pass: ColorRect
 # Start in orbit. The player spawn (1.90, 0.60) is the MOUNTAIN_GATE landmark
@@ -315,8 +318,7 @@ func zoom_orbit(delta: float) -> void:
                 toggle_surface()
         return
     if delta < 0.0 and orbit_view and orbit_zoom <= ORBIT_MIN_ZOOM + 0.0001:
-        toggle_surface()
-        if surface_world != null: surface_world.set_first_person(true)
+        start_landing()
         return
     # Multiplicative (exponential) zoom: one step is a constant ratio at any
     # scale. The lower bound keeps the orbit camera OUTSIDE every shell (largest
@@ -324,6 +326,27 @@ func zoom_orbit(delta: float) -> void:
     # useful resolution: 1.25 radii is ~1590 m above sea level. Camera far
     # grows with the zoom (see camera_rig.gd).
     orbit_zoom = clampf(orbit_zoom * exp(delta), ORBIT_MIN_ZOOM, ORBIT_MAX_ZOOM)
+
+func start_landing() -> void:
+    if landing_active or surface_mode: return
+    landing_active = true
+    landing_t = 0.0
+    print("[WanderingBlade] landing start (continuous zoom)")
+
+func _advance_landing(delta: float) -> void:
+    if not landing_active: return
+    landing_t += delta / LANDING_TIME
+    var u: float = clampf(landing_t, 0.0, 1.0)
+    # Camera keeps zooming in continuously: no mode switch until it arrives.
+    orbit_zoom = lerpf(ORBIT_MIN_ZOOM, LANDING_MIN_ZOOM, u)
+    if landing_t >= 1.0:
+        landing_active = false
+        if surface_world != null:
+            surface_world.set_origin(orbit_lon, orbit_lat)
+        toggle_surface()
+        if surface_world != null:
+            surface_world.set_first_person(true)
+        print("[WanderingBlade] landing done -> 1:1 first person")
 
 func rotate_orbit(dlon: float, dlat: float) -> void:
     # Near the ground an angular step would jump hundreds of units; scale it
@@ -364,6 +387,7 @@ func toggle_surface() -> void:
     # keep zooming out); leaving the 地 button returns to third person.
     if not surface_mode and _surface_from_orbit:
         orbit_view = true
+        orbit_zoom = ORBIT_MIN_ZOOM
         if camera_rig != null: camera_rig.orbit_view = true
         # The surface mode owns sky/fog/ambient; force the orbit environment
         # back (starfield, no fog) rather than relying on the cached state.
@@ -864,6 +888,7 @@ func sync_atmosphere_uniforms() -> void:
     asm.set_shader_parameter("aspect", float(vs.x) / maxf(1.0, float(vs.y)))
 
 func _process(delta: float) -> void:
+    _advance_landing(delta)
     if cloud_shell != null:
         cloud_shell.rotate_y(delta * 0.0006)
     sync_atmosphere_uniforms()

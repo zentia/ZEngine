@@ -186,12 +186,14 @@ and camera uniforms in `_build_world()`; the third-person camera itself pulls
 back to `up*140 - north*160` so O shows the landmark and terrain in full.
 In orbit view the globe zoom is effectively unlimited: + / - buttons, pinch and
 mouse wheel all apply a constant *ratio* (`zoom_orbit()` multiplies by
-`exp(delta)`), from 1.25 radii (outside the largest atmosphere shell R+700 and
-far enough for the 4K daymap to have usable resolution) to 100000 radii.
-`camera_rig.gd` slerps the radial direction (never a 3D chord through the
-globe), clamps the radius to 1.25R, and grows `cam.far` with the zoom while
-`cam.near` follows the altitude; `rotate_orbit()` scales its angular step with
-altitude. Pressing + at the closest zoom lands in the 1:1 surface mode above.
+`exp(delta)`), from 1.02 radii to 100000 radii. `camera_rig.gd` slerps the
+radial direction (never a 3D chord through the globe), clamps the radius to
+1.07R (above the tallest exaggerated terrain), and grows `cam.far` with the
+zoom while `cam.near` follows the altitude; `rotate_orbit()` scales its
+angular step with altitude. At the closest zoom, `start_landing()` begins a
+2.5 s CONTINUOUS zoom (1.02R -> 1.0005R) with the camera approaching the
+surface, then drops into the 1:1 surface view at eye height - no instant mode
+jump. Zooming out reverses the chain back to orbit.
 `orbit_alt()` gives the altitude in world units (1 unit = 1 km of real Earth)
 and the HUD shows both `ZOOM` and `ALT ... km` (`hud.gd`). Below 2% of the
 radius the blue procedural sky and distance fog are restored

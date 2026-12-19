@@ -170,11 +170,9 @@ func _press(id: String, down: bool) -> void:
         "zoom_in":
             if down:
                 if director.surface_mode: director.surface_world.set_first_person(true)
-                elif director.orbit_view and director.orbit_zoom <= 1.2501:
-                    # Zooming past the global preview lands in the 1:1 surface
-                    # view at human eye height, not a 22 m overhead camera.
-                    director.toggle_surface()
-                    director.surface_world.set_first_person(true)
+                elif director.orbit_view and director.orbit_zoom <= director.ORBIT_MIN_ZOOM + 0.0001:
+                    # Continuous landing: keep zooming in, no instant mode jump.
+                    director.start_landing()
                 else: director.zoom_orbit(-0.25)
         "zoom_out":
             if down:

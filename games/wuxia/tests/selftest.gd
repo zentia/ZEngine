@@ -85,7 +85,7 @@ func _process(_delta: float) -> bool:
     for k in range(5):
         main.orbit_lon += 1.2
         rig._process(0.05)
-        ok = ok and rig.global_position.length() >= main.PLANET_RADIUS * 1.25
+        ok = ok and rig.global_position.length() >= main.PLANET_RADIUS * 1.07
     var zin = touch.buttons[7]
     touch._on_touch(zin["pos"], true, 11)
     ok = ok and main.orbit_zoom < 2.6
@@ -117,12 +117,15 @@ func _process(_delta: float) -> bool:
     main.surface_world.set_first_person(false)
     main.toggle_surface()
     ok = ok and not main.surface_mode
-    main.orbit_zoom = 1.25
+    main.orbit_zoom = main.ORBIT_MIN_ZOOM
     main.orbit_view = true
     touch._on_touch(zin["pos"], true, 13)
-    ok = ok and main.surface_mode  # zoom-in at the limit lands on the surface
-    ok = ok and main.surface_world.first_person  # ...at human eye height
+    ok = ok and main.landing_active and not main.surface_mode  # continuous, no jump
+    main._advance_landing(1.0)
+    ok = ok and main.orbit_zoom < main.ORBIT_MIN_ZOOM  # still zooming in
     touch._on_touch(zin["pos"], false, 13)
+    main._advance_landing(3.0)
+    ok = ok and main.surface_mode and main.surface_world.first_person
     main.toggle_surface()
     main.orbit_zoom = 2.6
     main.zoom_orbit(2.0)
@@ -130,16 +133,18 @@ func _process(_delta: float) -> bool:
     main.zoom_orbit(100.0)
     ok = ok and main.orbit_zoom <= 100000.0 and main.orbit_zoom > 1000.0
     main.zoom_orbit(-100.0)
-    ok = ok and main.orbit_zoom >= 1.25 and main.orbit_zoom < 1.3
+    ok = ok and main.orbit_zoom >= main.ORBIT_MIN_ZOOM and main.orbit_zoom < main.ORBIT_MIN_ZOOM + 0.05
     # Wheel/pinch zoom continues past the lower bound into a first-person 1:1
     # view, and zooming out reverses the whole chain back to orbit.
     main.zoom_orbit(-100.0)
+    ok = ok and main.landing_active
+    main._advance_landing(3.0)
     ok = ok and main.surface_mode and main.surface_world.first_person
     main.zoom_orbit(0.25)
     ok = ok and not main.surface_world.first_person
     main.zoom_orbit(0.25)
     ok = ok and not main.surface_mode and main.orbit_view
-    ok = ok and main.orbit_zoom >= 1.25  # outside every atmosphere shell
+    ok = ok and main.orbit_zoom >= main.ORBIT_MIN_ZOOM  # back to orbit bounds
     main.orbit_zoom = 2.6
     main.rotate_orbit(0.5, 0.2)
     ok = ok and main.orbit_lat > 0.6
