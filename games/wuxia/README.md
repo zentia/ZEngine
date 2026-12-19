@@ -9,7 +9,7 @@ scene graph; the art is authored by AI through headless Blender (bpy scripts in
 
 | GLB | Spec | Generator |
 |---|---|---|
-| `assets/hero.glb` | `art/spec/hero.json` | `art/gen/build_hero.py` |
+| `assets/hero.glb` (detailed wuxia swordsman, 63 meshes / 10 materials) | `art/spec/hero.json` | `art/gen/build_hero.py` |
 | `assets/courtyard.glb` | `art/spec/courtyard.json` | `art/gen/build_courtyard.py` |
 | `assets/warden.glb` | `art/spec/warden.json` | `art/gen/build_warden.py` |
 
@@ -42,7 +42,7 @@ $G --headless --path games/wuxia --script res://tests/selftest.gd  # rule gate
 ```
 
 Expected: `WUXIA_DIRECTOR_READY ... wardens=6`,
-`WUXIA_ASSETS courtyard_meshes=59 hero_nodes=15 warden_nodes=12`,
+`WUXIA_ASSETS courtyard_meshes=59 hero_nodes=65 warden_nodes=12`,
 `WUXIA_RULES_OK=true` with exit 0. The headless (dummy rendering driver) run may
 log `ERROR: Parameter "m" is null` from `mesh_get_surface_count` while importing
 GLB meshes; that is a dummy-driver limitation, not an asset/project error.
