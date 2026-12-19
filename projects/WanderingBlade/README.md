@@ -837,6 +837,27 @@ open-world minimap, sky dome, sun disc, river/lake water, analytic shadows,
 4x MSAA sub-pixel shades, HUD text+bars and a rich textured palette. Log-only success
 is explicitly not accepted. Last run: **34/34 passed** (2026-12-17).
 
+## Android (ZEngine player)
+
+`scripts/build_wandering_blade_android_apk.py` builds an APK that boots this level
+on `ZGameAndroid`. The Android player unpacks a project tree from
+`assets/zengine/`, so the script layers the level, `BladeDirector` script and its
+ScriptRegistry entry onto a known-good Android project base
+(`ZGameSmoke-project`), which already carries the `asset/objects` prefab tree,
+textures and cooked assets. Copying this project directly would leave the ten
+prefab references in the level dangling (they are shared via a Windows junction
+on desktop).
+
+```sh
+python3 scripts/build_wandering_blade_android_apk.py \
+    --deps /root/workspace/.build-deps --out /sdcard/Download/DSH-Go
+```
+
+The APK opens `asset/level/wandering_blade.scene`; `BladeDirector.ts` is bound
+through `AssetRegistry/script_registry.json` and its shipped tsc output. The
+standalone Win32 + D3D11 renderer is **not** part of the Android path, so the
+blank-backbuffer limitation below applies to this package too.
+
 ## Known limitations (honest boundary)
 
 - The ZEngine player path (`ZGame.exe -p ...`) still presents a blank backbuffer
