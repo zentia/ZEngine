@@ -27,6 +27,9 @@ The sphere uses an equirectangular UV (`u=(lon+pi)/2pi`, `v=(lat+pi/2)/pi`) and
 `art/earth_daymap.jpg` (4096x2048 NASA Blue Marble-derived daymap, from
 `turban/webgl-earth`) as an Image Texture; the glTF exporter embeds it into the
 GLB, so Godot imports a `planet_earth_daymap.jpg*.ctex` automatically.
+The surface has smooth normals and a constant sea level; sea/coast/river/lake
+faces use a second `Earth_Ocean` material on the same daymap (roughness 0.22,
+metallic 0.15) for a water-like sheen instead of faceted blue blocks.
 
 ## Game logic
 

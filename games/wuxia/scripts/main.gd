@@ -110,7 +110,7 @@ func coast_noise(lon: float, lat: float) -> float:
 func planet_h(lon: float, lat: float) -> float:
     var d := continents_score(lon, lat)
     if d > 1.0 + coast_noise(lon, lat):
-        return -80.0 + 8.0 * sin(lon * 5.0 + lat * 6.0)
+        return -80.0
     var h: float = 18.0 * (1.0 - minf(d, 1.0)) + 12.0 * sin(lon * 6.0) * cos(lat * 5.0)
     for r in RIDGES:
         var dx: float = (lon - float(r[0])) / float(r[2])

@@ -36,15 +36,16 @@ def material(name, rgba, roughness=0.85):
     return m
 
 
-def earth_material(tex_path):
+def earth_material(tex_path, ocean=False):
     """Real Earth daymap as an image texture, embedded into the GLB by glTF export."""
-    m = bpy.data.materials.new("Earth_Daymap")
+    m = bpy.data.materials.new("Earth_Ocean" if ocean else "Earth_Daymap")
     m.use_nodes = True
     bsdf = m.node_tree.nodes.get("Principled BSDF")
     tex = m.node_tree.nodes.new("ShaderNodeTexImage")
     tex.image = bpy.data.images.load(str(tex_path), check_existing=True)
     m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    bsdf.inputs["Roughness"].default_value = 0.9
+    bsdf.inputs["Roughness"].default_value = 0.22 if ocean else 0.9
+    bsdf.inputs["Metallic"].default_value = 0.15 if ocean else 0.0
     return m
 
 
@@ -71,7 +72,7 @@ def planet_h(lon, lat, spec):
     p = spec["planet"]
     d = continents_score(lon, lat, spec)
     if d > 1.0 + coast_noise(lon, lat, p["coast_roughness"]):
-        return -p["sea_depth"] + 8.0 * math.sin(lon * 5.0 + lat * 6.0)
+        return -p["sea_depth"]
     h = p["land_base"] * (1.0 - min(d, 1.0)) + 12.0 * math.sin(lon * 6.0) * math.cos(lat * 5.0)
     for r in spec["ridges"]:
         dx = (lon - r["lon"]) / r["wx"]
@@ -119,7 +120,7 @@ def face_band(lon, lat, h, spec):
     return "grass"
 
 
-def build_sphere(spec, earth_mat, root):
+def build_sphere(spec, earth_mat, ocean_mat, root):
     p = spec["planet"]
     r, nl, na = p["radius"], p["lon_segments"], p["lat_segments"]
     verts, faces = [], []
@@ -147,6 +148,18 @@ def build_sphere(spec, earth_mat, root):
     o = bpy.data.objects.new("Planet_Surface", mesh)
     bpy.context.collection.objects.link(o)
     o.data.materials.append(earth_mat)
+    o.data.materials.append(ocean_mat)
+    # Smooth normals (no per-quad faceting) and a dedicated water material.
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+        vi = mesh.loops[poly.loop_indices[0]].vertex_index
+        i = vi % (nl + 1)
+        j = vi // (nl + 1)
+        lon = -math.pi + 2 * math.pi * (i + 0.5) / nl
+        lat = -math.pi / 2 + math.pi * (j + 0.5) / na
+        if face_band(lon, lat, planet_h(lon, lat, spec), spec) in \
+                ("sea", "coast", "river", "lake"):
+            poly.material_index = 1
     o.parent = root
 
 
@@ -225,9 +238,10 @@ def build(spec, tex_path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = {k: material(k, v) for k, v in spec["palette"].items()}
     earth_mat = earth_material(tex_path)
+    ocean_mat = earth_material(tex_path, ocean=True)
     root = bpy.data.objects.new(spec["name"], None)
     bpy.context.collection.objects.link(root)
-    build_sphere(spec, earth_mat, root)
+    build_sphere(spec, earth_mat, ocean_mat, root)
     build_forests(spec, mats, root)
     build_landmarks(spec, mats, root)
 
