@@ -37,6 +37,8 @@ var wardens := []
 var player: CharacterBody3D
 var hud: CanvasLayer
 var world_env: Environment
+var sky_ground: Sky
+var sky_space: Sky
 var camera_rig: Node3D
 var orbit_view := false
 var orbit_zoom := 2.6
@@ -63,6 +65,12 @@ func toggle_orbit() -> void:
     if world_env != null:
         # Distance fog would otherwise wash out the whole globe from space.
         world_env.fog_enabled = not orbit_view
+        world_env.sky = sky_space if orbit_view else sky_ground
+        if orbit_view:
+            world_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+            world_env.ambient_light_color = Color(0.30, 0.33, 0.38)
+        else:
+            world_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     print("[WanderingBlade] orbit view=", orbit_view)
 
 func zoom_orbit(delta: float) -> void:
@@ -161,14 +169,18 @@ func _build_world() -> void:
     var sky := WorldEnvironment.new()
     var env := Environment.new()
     env.background_mode = Environment.BG_SKY
-    var sk := Sky.new()
     var mat := ProceduralSkyMaterial.new()
     mat.sky_top_color = Color(0.22, 0.42, 0.72)
     mat.sky_horizon_color = Color(0.72, 0.82, 0.90)
-    mat.ground_bottom_color = Color(0.24, 0.34, 0.20)
-    mat.ground_horizon_color = Color(0.62, 0.68, 0.60)
-    sk.sky_material = mat
-    env.sky = sk
+    mat.ground_bottom_color = Color(0.36, 0.52, 0.68)
+    mat.ground_horizon_color = Color(0.62, 0.72, 0.82)
+    sky_ground = Sky.new()
+    sky_ground.sky_material = mat
+    sky_space = Sky.new()
+    var pano := PanoramaSkyMaterial.new()
+    pano.panorama = load("res://assets/starfield.png")
+    sky_space.sky_material = pano
+    env.sky = sky_ground
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.fog_enabled = true
     env.fog_light_color = Color(0.62, 0.74, 0.82)

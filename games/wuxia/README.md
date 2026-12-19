@@ -60,6 +60,9 @@ the globe centre, fog off, far 60000) so the whole textured Earth is visible;
 toggle again to return to the third-person surface view.
 In orbit view the globe is zoomable: + / - buttons, two-finger pinch, mouse
 wheel (or `zoom_orbit()`), clamped to 1.3..8.0 planet radii; HUD shows ZOOM.
+Orbit view also swaps the sky to a `PanoramaSkyMaterial` using
+`assets/starfield.png` (4096x2048 galaxy starfield) for a universe backdrop,
+with flat ambient light; the surface view keeps the procedural blue sky.
 It is rotatable too: single-finger drag (or arrow keys) changes orbit lon/lat,
 and 转 / keyboard R toggles slow auto-spin; `rotate_orbit()` clamps latitude.
 Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`,
