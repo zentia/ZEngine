@@ -14,10 +14,13 @@ var joy_center := Vector2.ZERO
 var joy_radius := 90.0
 var buttons := []
 var labels := {}
+var debug_label: Label
 
 func _ready() -> void:
-    mouse_filter = Control.MOUSE_FILTER_STOP
-    set_anchors_preset(Control.PRESET_FULL_RECT)
+    # _input() receives raw InputEventScreenTouch/Drag regardless of GUI hit
+    # testing (Viewport may convert touches to mouse events for _gui_input).
+    mouse_filter = Control.MOUSE_FILTER_IGNORE
+    set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _layout()
 
 func _notification(what: int) -> void:
@@ -47,7 +50,17 @@ func _layout() -> void:
             labels[id] = lab
         lab.text = b["label"]
         lab.position = b["pos"] - Vector2(10, 12)
+    if debug_label == null:
+        debug_label = Label.new()
+        add_child(debug_label)
+    debug_label.position = joy_center + Vector2(-70, -joy_radius - 40)
+    _refresh_debug()
     queue_redraw()
+
+func _refresh_debug() -> void:
+    if debug_label != null:
+        debug_label.text = "JOY %.2f,%.2f  TOUCH %d" % \
+            [joystick.x, joystick.y, _btn_indices.size() + (1 if _joy_index != -1 else 0)]
 
 func _draw() -> void:
     draw_circle(joy_center, joy_radius, Color(0.10, 0.12, 0.16, 0.45))
@@ -58,7 +71,7 @@ func _draw() -> void:
             else Color(0.18, 0.24, 0.30, 0.72)
         draw_circle(b["pos"], b["r"], col)
 
-func _gui_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
         _on_touch(event.position, event.pressed, event.index)
     elif event is InputEventScreenDrag and event.index == _joy_index:
@@ -88,12 +101,14 @@ func _on_touch(pos: Vector2, pressed: bool, index: int) -> void:
         if _btn_indices.has(index):
             _press(_btn_indices[index], false)
             _btn_indices.erase(index)
+    _refresh_debug()
 
 func _update_joy(pos: Vector2) -> void:
     var d := pos - joy_center
     joystick = d / joy_radius
     if joystick.length() > 1.0:
         joystick = joystick.normalized()
+    _refresh_debug()
     queue_redraw()
 
 func _press(id: String, down: bool) -> void:
