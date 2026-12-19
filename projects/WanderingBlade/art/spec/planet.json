@@ -1,18 +1,20 @@
 {
   "schema": "zengine.blender-asset-spec/v1",
   "name": "WanderingBlade_Planet",
-  "description": "Earth-like globe: continents, mountain ridges, rivers, lakes, oceans, forests and radially aligned landmarks.",
+  "description": "1:1 Earth-shaped globe: real elevation map drives geometry, daymap drives colour, plus forests and landmarks.",
   "units": "meters (render scale 1:1000 of Earth's 6371 km radius)",
   "texture": "earth_daymap.jpg",
+  "elevation": "elevation.jpg",
   "planet": {
     "radius": 6371.0,
     "earth_radius_km": 6371.0,
-    "lon_segments": 144,
-    "lat_segments": 72,
+    "lon_segments": 288,
+    "lat_segments": 144,
     "sea_depth": 80.0,
     "land_base": 18.0,
     "coast_roughness": 0.12,
-    "tree_height": 40.0
+    "tree_height": 40.0,
+    "relief_scale": 220.0
   },
   "palette": {
     "sea": [0.06, 0.20, 0.42, 1.0],

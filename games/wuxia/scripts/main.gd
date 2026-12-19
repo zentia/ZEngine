@@ -12,18 +12,10 @@ const REGIONS := {
     "BAMBOO SEA": Vector2(2.00, 0.35), "ANCIENT PAGODA": Vector2(1.40, 0.55),
     "RIVER FORD": Vector2(1.85, 0.50)
 }
-# Mirrors art/spec/planet.json: continents (lon,lat,rx,ry), ridges (lon,lat,wx,wy,amp).
-const CONTINENTS := [
-    [1.30, 0.75, 1.55, 0.62], [0.35, 0.05, 0.62, 0.85],
-    [-1.80, 0.70, 0.90, 0.65], [-1.05, -0.35, 0.45, 0.80],
-    [2.30, -0.45, 0.55, 0.42], [0.00, -1.45, 3.20, 0.20],
-    [-0.75, 1.25, 0.35, 0.25]
-]
-const RIDGES := [
-    [1.45, 0.50, 0.50, 0.12, 160.0], [-1.95, 0.70, 0.16, 0.60, 110.0],
-    [-1.25, -0.35, 0.12, 0.90, 130.0], [0.15, 0.80, 0.25, 0.12, 70.0],
-    [0.55, -0.10, 0.20, 0.50, 80.0], [1.05, 0.95, 0.10, 0.50, 50.0]
-]
+var elev_lut := []
+var elev_w := 0
+var elev_h := 0
+var relief_scale := 220.0
 
 var hp := 140
 var max_hp := 140
@@ -48,6 +40,7 @@ var orbit_lat := 0.60
 var orbit_spin := false
 
 func _ready() -> void:
+    _load_elevation()
     _build_world()
     print("WUXIA_DIRECTOR_READY chapter=", chapter, " wardens=", wardens.size(),
           " planet=", get_node_or_null("Planet") != null,
@@ -101,31 +94,34 @@ func _input(event: InputEvent) -> void:
             zoom_orbit(0.3)
 
 # --- spherical navigation -------------------------------------------------
-# Mirrors planet_h() in art/gen/build_planet.py (continents + coast noise + ridges).
-func _ellipse(lon: float, lat: float, e: Array) -> float:
-    var dx: float = (lon - float(e[0])) / float(e[2])
-    var dy: float = (lat - float(e[1])) / float(e[3])
-    return dx * dx + dy * dy
-
-func continents_score(lon: float, lat: float) -> float:
-    var best := 99.0
-    for e in CONTINENTS:
-        best = minf(best, _ellipse(lon, lat, e))
-    return best
-
-func coast_noise(lon: float, lat: float) -> float:
-    return 0.12 * sin(lon * 9.0 + lat * 7.0) + 0.072 * sin(lon * 17.0 - lat * 11.0)
+# Real elevation LUT (baked from art/elevation.jpg by build_planet.py), so the
+# player's ground height matches the globe's actual mesh exactly.
+func _load_elevation() -> void:
+    var f := FileAccess.open("res://assets/elevation_lut.json", FileAccess.READ)
+    if f == null:
+        return
+    var d = JSON.parse_string(f.get_as_text())
+    if d == null:
+        return
+    elev_w = int(d["width"])
+    elev_h = int(d["height"])
+    relief_scale = float(d["relief_scale"])
+    elev_lut = d["data"]
 
 func planet_h(lon: float, lat: float) -> float:
-    var d := continents_score(lon, lat)
-    if d > 1.0 + coast_noise(lon, lat):
-        return -80.0
-    var h: float = 18.0 * (1.0 - minf(d, 1.0)) + 12.0 * sin(lon * 6.0) * cos(lat * 5.0)
-    for r in RIDGES:
-        var dx: float = (lon - float(r[0])) / float(r[2])
-        var dy: float = (lat - float(r[1])) / float(r[3])
-        h += float(r[4]) * exp(-(dx * dx + dy * dy))
-    return h
+    if elev_lut.is_empty():
+        return 0.0
+    var u: float = (lon + PI) / (2.0 * PI) * float(elev_w - 1)
+    var v: float = (lat + PI / 2.0) / PI * float(elev_h - 1)
+    var i0 := clampi(int(floor(u)), 0, elev_w - 2)
+    var j0 := clampi(int(floor(v)), 0, elev_h - 2)
+    var fu: float = u - float(i0)
+    var fv: float = v - float(j0)
+    var h00: float = float(elev_lut[j0 * elev_w + i0])
+    var h10: float = float(elev_lut[j0 * elev_w + i0 + 1])
+    var h01: float = float(elev_lut[(j0 + 1) * elev_w + i0])
+    var h11: float = float(elev_lut[(j0 + 1) * elev_w + i0 + 1])
+    return lerpf(lerpf(h00, h10, fu), lerpf(h01, h11, fu), fv) * relief_scale
 
 # Godot (X,Y,Z) = Blender (x,z,-y); radial unit vector -> lon/lat.
 func lonlat_of(up: Vector3) -> Vector2:

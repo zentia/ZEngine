@@ -10,7 +10,8 @@ scene graph; the art is authored by AI through headless Blender (bpy scripts in
 | GLB | Spec | Generator |
 |---|---|---|
 | `assets/hero.glb` (detailed wuxia swordsman, 63 meshes / 10 materials) | `art/spec/hero.json` | `art/gen/build_hero.py` |
-| `assets/planet.glb` (Earth-like globe with embedded 4K daymap texture, ridges, rivers, lakes, forests, 5 landmarks) | `art/spec/planet.json` | `art/gen/build_planet.py` |
+| `assets/planet.glb` (1:1 Earth-shaped globe: real elevation relief + 4K daymap, forests, 5 landmarks) | `art/spec/planet.json` | `art/gen/build_planet.py` |
+| `assets/elevation_lut.json` (289x145 elevation lookup baked from `art/elevation.jpg`) | `art/spec/planet.json` | `art/gen/build_planet.py` |
 | `assets/warden.glb` | `art/spec/warden.json` | `art/gen/build_warden.py` |
 | `assets/courtyard.glb` (small courtyard sample, currently not instanced) | `art/spec/courtyard.json` | `art/gen/build_courtyard.py` |
 | `assets/world.glb` (flat-world predecessor, currently not instanced) | `art/spec/world.json` | `art/gen/build_world.py` |
@@ -27,6 +28,11 @@ The sphere uses an equirectangular UV (`u=(lon+pi)/2pi`, `v=(lat+pi/2)/pi`) and
 `art/earth_daymap.jpg` (4096x2048 NASA Blue Marble-derived daymap, from
 `turban/webgl-earth`) as an Image Texture; the glTF exporter embeds it into the
 GLB, so Godot imports a `planet_earth_daymap.jpg*.ctex` automatically.
+`art/elevation.jpg` (4096x2048 real elevation/bump map, same webgl-earth set)
+is sampled onto a 288x144 lon/lat mesh; `relief_scale=220` exaggerates the
+1:1000 heights so real ranges (Himalaya, Andes, Rockies) and flat sea level are
+visible. `build_planet.py` also writes `elevation_lut.json`, which `main.gd`
+loads for exactly matching ground height.
 The surface has smooth normals and a constant sea level; sea/coast/river/lake
 faces use a second `Earth_Ocean` material on the same daymap (roughness 0.22,
 metallic 0.15) for a water-like sheen instead of faceted blue blocks.
@@ -35,15 +41,15 @@ metallic 0.15) for a water-like sheen instead of faceted blue blocks.
 
 `scenes/main.tscn` holds one `Main` node with [scripts/main.gd](scripts/main.gd),
 which builds the globe at runtime: the planet GLB (render radius 6371 m,
-1:1000 of Earth's 6371 km radius; 144x72 lon/lat grid with continents, mountain
-ridges, rivers, lakes, oceans and merged forest meshes), a procedural sky with
+1:1000 of Earth's 6371 km radius; 288x144 lon/lat grid driven by the real
+elevation map, with daymap rivers/lakes/oceans and merged forest meshes), a procedural sky with
 distance fog (120..3000), sun,
 `CharacterBody3D` player with the hero GLB, six stone wardens at region anchors,
 a camera that follows the local tangent frame and uses the radial vector as up
 (68° FOV, far 20000), and a CanvasLayer HUD with region name, LAT/LON,
 nearest-foe distance and a 148px equirectangular minimap.
-`main.gd` mirrors `planet_h()` so the player, wardens and landmarks sit on the
-lon/lat relief; `sphere_move()` walks along east/north tangents and reprojects
+`main.gd` bilinearly samples the same elevation LUT so the player, wardens and
+landmarks sit on the real relief; `sphere_move()` walks along east/north tangents and reprojects
 onto the sphere, with `basis_at()`/`look_at(..., up)` keeping everything radially
 upright. AI stays local (strike 4.5, retaliation 3.0). Rules are ported from
 `projects/WanderingBlade/Scripts/BladeDirector.ts`:
