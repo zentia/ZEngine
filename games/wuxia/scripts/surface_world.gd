@@ -8,6 +8,9 @@ extends Node3D
 const EARTH_R := 6371000.0
 const REBUILD_DIST := 256.0
 const DETAIL_AMP := 45.0
+# Beijing 116.4 E / 39.9 N in radians; the Forbidden City origin.
+const FORBIDDEN_LON := 2.0314
+const FORBIDDEN_LAT := 0.6964
 
 var director
 var touch
@@ -29,6 +32,7 @@ var rebuild_accum := 0.0
 var first_person := false
 var last_dir := Vector2(0, 1)
 var terrain_mat: ShaderMaterial
+var city: Node3D
 
 func _ready() -> void:
     _load_data()
@@ -50,6 +54,42 @@ func _ready() -> void:
     add_child(surface_cam)
     _make_terrain_material()
     rebuild()
+    _sync_city()
+
+# Teleport the floating origin to a different real-world lon/lat and rebuild
+# the clipmap, trees and landmarks around it.
+func set_origin(lon: float, lat: float) -> void:
+    origin_lon = lon
+    origin_lat = lat
+    player_lon = lon
+    player_lat = lat
+    local_pos = Vector3.ZERO
+    if is_forbidden_city():
+        # Stand on the ceremony square south of 太和殿 and face north along
+        # the central axis; the raw origin (0,0) sits inside a hall terrace.
+        local_pos = Vector3(0, 0, -240.0)
+        last_dir = Vector2(0, -1)
+    local_pos.y = height_at_local(local_pos.x, local_pos.z)
+    surface_player.position = local_pos
+    rebuild_accum = 0.0
+    rebuild()
+    _sync_city()
+    print("[WanderingBlade] surface origin=", lon, ",", lat)
+
+func is_forbidden_city() -> bool:
+    return absf(origin_lon - FORBIDDEN_LON) < 0.02 \
+            and absf(origin_lat - FORBIDDEN_LAT) < 0.02
+
+func _sync_city() -> void:
+    var near: bool = is_forbidden_city()
+    if near and city == null:
+        city = Node3D.new()
+        city.name = "ForbiddenCity"
+        city.set_script(load("res://scripts/forbidden_city.gd"))
+        add_child(city)
+        city.call("build", altitude(origin_lon, origin_lat))
+    elif city != null:
+        city.visible = near
 
 func set_first_person(v: bool) -> void:
     first_person = v
@@ -122,7 +162,12 @@ func fbm(x: float, z: float, amp: float) -> float:
             + 0.28 * (_noise2(u * 4.11, v * 4.11) - 0.5) \
             + 0.17 * (_noise2(u * 8.23, v * 8.23) - 0.5)
     var d: float = Vector2(x, z).length()
-    return amp * n * 2.0 * (1.0 - smoothstep(400.0, 1400.0, d))
+    # The palace needs level ground: flatten the central 350 m around the
+    # Forbidden City origin and blend the relief back in by 650 m.
+    var flat: float = 1.0
+    if is_forbidden_city():
+        flat = smoothstep(350.0, 650.0, d)
+    return amp * n * 2.0 * (1.0 - smoothstep(400.0, 1400.0, d)) * flat
 
 func curvature(x: float, z: float) -> float:
     return (x * x + z * z) / (2.0 * EARTH_R)
@@ -332,6 +377,10 @@ func _build_trees() -> void:
             if hash > 0.42: continue
             var x: float = float(i) * 48.0 + (hash - 0.5) * 30.0
             var z: float = float(j) * 48.0 + (fmod(hash * 7.0, 1.0) - 0.5) * 30.0
+            # The palace precinct is paved, not forested: a 20 m tree right at
+            # the camera would fill half the screen with a dark green cone.
+            if is_forbidden_city() and absf(x) < 500.0 and absf(z) < 600.0:
+                continue
             var ll := _lonlat_of(x, z)
             var col := _day_color(ll.x, ll.y)
             if not (col.g > col.r * 1.12 and col.g > col.b * 1.05): continue

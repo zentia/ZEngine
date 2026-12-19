@@ -96,6 +96,25 @@ off and the whole-globe view is byte-for-byte the original GLB; the 1:1
 surface mode also hides the patch. `selftest.gd` asserts the patch toggle and
 the cached height grid.
 
+## Forbidden City (故宫, G key / 宫 button)
+
+[scripts/forbidden_city.gd](scripts/forbidden_city.gd) builds a metre-scale
+landmark as modular "prefabs" (Unity prefab factory / UE modular kit style),
+with no external asset: a parametric `_hall()` (three-tier stone terrace, red
+wall body, colonnade, painted frieze, golden hip roof with optional 重檐) and
+`_roof()` (four non-overlapping slopes, upturned eaves, ridge chiwen), assembled
+into the real 961 x 753 m palace footprint — 红墙, 筒子河, 午门, 神武门,
+金水桥, four corner towers, and the central axis 太和门 / 太和殿 / 中和殿 /
+保和殿 / 乾清宫 / 御花园 with side palaces.
+
+`G` or the 宫 button calls `main.goto_forbidden_city()`: it enters the 1:1
+surface world, `surface_world.set_origin()` relocates the floating origin to
+Beijing (116.4 E / 39.9 N), flattens the procedural relief inside 350 m (blend
+back by 650 m), suppresses trees inside the palace precinct, and puts the
+player on the ceremony square south of 太和殿 facing north. HUD shows `· 故宫`.
+`_sync_city()` creates/shows the landmark when the origin is near Beijing;
+`selftest.gd` asserts the origin, landmark nodes, viewpoint and flat ground.
+
 ## Game logic
 
 `scenes/main.tscn` holds one `Main` node with [scripts/main.gd](scripts/main.gd),
@@ -115,7 +134,7 @@ upright. AI stays local (strike 4.5, retaliation 3.0). Rules are ported from
 WASD move, LeftShift sprint, 1/2/3 technique, Space/J strike, Q gather qi;
 Hard > Soft > Odd > Hard (x1.5 / x0.65), three chapters of wardens.
 On phones a full-screen [scripts/touch_controls.gd](scripts/touch_controls.gd) layer
-adds a left virtual joystick and right buttons 击 / 硬 / 软 / 奇 / 气 / 疾 / 瞰 via
+adds a left virtual joystick and right buttons 击 / 硬 / 软 / 奇 / 气 / 疾 / 瞰 / 宫 via
 `InputEventScreenTouch` (mouse fallback for desktop). `selftest.gd` simulates
 joystick drags and button presses as an offline gate.
 `emulate_mouse_from_touch` is off (one touch = one ScreenTouch, no duplicate

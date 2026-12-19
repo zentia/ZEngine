@@ -156,6 +156,18 @@ func _process(_delta: float) -> bool:
     main.orbit_zoom = 2.6
     main._sync_terrain_detail()
     ok = ok and not main.terrain_patch.visible
+    # 故宫 landmark: the G key / 宫 button relocates the floating origin to
+    # Beijing, flattens the palace precinct and builds the modular city.
+    main.goto_forbidden_city()
+    var sw = main.surface_world
+    ok = ok and main.surface_mode and sw.first_person
+    ok = ok and absf(sw.origin_lon - sw.FORBIDDEN_LON) < 1e-6 \
+            and absf(sw.origin_lat - sw.FORBIDDEN_LAT) < 1e-6
+    ok = ok and sw.is_forbidden_city() and sw.city != null and sw.city.visible
+    ok = ok and sw.city.get_child_count() > 5
+    ok = ok and sw.local_pos.z < -200.0  # ceremony square south of 太和殿
+    ok = ok and absf(sw.height_at_local(0.0, 0.0) -
+                     sw.altitude(sw.origin_lon, sw.origin_lat)) < 0.01
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,

@@ -365,9 +365,21 @@ func toggle_surface() -> void:
     _sync_atmosphere_visibility()
     print("[WanderingBlade] surface mode=", surface_mode)
 
+# Jump straight to the Forbidden City landmark in the 1:1 surface world.
+func goto_forbidden_city() -> void:
+    if surface_world == null: return
+    if not surface_mode:
+        toggle_surface()
+    surface_world.set_origin(surface_world.FORBIDDEN_LON,
+                             surface_world.FORBIDDEN_LAT)
+    surface_world.set_first_person(true)
+    print("[WanderingBlade] goto Forbidden City")
+
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and event.keycode == KEY_O:
         toggle_orbit()
+    elif event is InputEventKey and event.pressed and event.keycode == KEY_G:
+        goto_forbidden_city()
     elif event is InputEventKey and event.pressed and orbit_view:
         if event.keycode == KEY_LEFT: rotate_orbit(-0.12, 0.0)
         elif event.keycode == KEY_RIGHT: rotate_orbit(0.12, 0.0)
@@ -833,6 +845,8 @@ func _process(delta: float) -> void:
                 scale_text = "1:1  %s  ELEV %d m" % [eye_label, int(surface_world.local_pos.y)]
                 if surface_world.first_person:
                     view_tag += "  ·  FIRST PERSON"
+                if surface_world.is_forbidden_city():
+                    view_tag += "  ·  故宫"
         elif orbit_view:
             view_tag = "  ·  ORBIT" + ("  ·  SPIN" if orbit_spin else "")
         hud.set_status("WANDERING BLADE  ·  CHAPTER %d%s" % [chapter, view_tag],
