@@ -164,7 +164,9 @@ func _process(_delta: float) -> bool:
     ok = ok and absf(sw.origin_lon - sw.FORBIDDEN_LON) < 1e-6 \
             and absf(sw.origin_lat - sw.FORBIDDEN_LAT) < 1e-6
     ok = ok and sw.is_forbidden_city() and sw.city != null and sw.city.visible
-    ok = ok and sw.city.get_child_count() > 5
+    var real: Node = sw.city.get_node_or_null("RealComponents")
+    ok = ok and real != null \
+            and sw.city.find_children("*", "MeshInstance3D", true, false).size() >= 5
     ok = ok and sw.local_pos.z < -200.0  # ceremony square south of 太和殿
     ok = ok and absf(sw.height_at_local(0.0, 0.0) -
                      sw.altitude(sw.origin_lon, sw.origin_lat)) < 0.01

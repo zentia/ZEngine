@@ -1,0 +1,30 @@
+{
+  "schema": "zengine.blender-asset-spec/v1",
+  "name": "WanderingBlade_ForbiddenCity",
+  "description": "Blender-built real-scale Forbidden City components: Hall of Supreme Harmony with double-eave hip roof, glazed tile ridges, dougong brackets, balustrades, corner towers and palace walls.",
+  "units": "meters",
+  "layout": {
+    "footprint_x": 961.0,
+    "footprint_y": 753.0,
+    "hall_width": 60.0,
+    "hall_depth": 33.0,
+    "hall_body_height": 18.0,
+    "podium_height": 7.8,
+    "wall_height": 10.0,
+    "wall_thickness": 8.0
+  },
+  "detail": {
+    "bracket_spacing": 3.0,
+    "tile_spacing": 0.9,
+    "baluster_spacing": 3.0,
+    "corner_towers": 2
+  },
+  "palette": {
+    "red": [0.52, 0.10, 0.08, 1.0],
+    "gold": [0.86, 0.66, 0.16, 1.0],
+    "painting": [0.13, 0.32, 0.36, 1.0],
+    "stone": [0.76, 0.75, 0.70, 1.0],
+    "wood": [0.22, 0.13, 0.09, 1.0]
+  },
+  "export": { "format": "GLB", "apply_modifiers": true }
+}

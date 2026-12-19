@@ -173,6 +173,15 @@ func _axis(parent: Node3D) -> void:
 
 func build(base_y: float) -> void:
     position = Vector3(0, base_y, 0)
+    # Prefer the Blender-built real components (spec/forbidden_city.json +
+    # art/gen/build_forbidden_city.py) over the parametric fallback below.
+    var scene := load("res://assets/forbidden_city.glb") as PackedScene
+    if scene != null:
+        var palace := scene.instantiate()
+        palace.name = "RealComponents"
+        add_child(palace)
+        print("[WanderingBlade] ForbiddenCity GLB meshes=", _count(palace))
+        return
     _material("red", RED)
     _material("red_dark", RED_DARK)
     _material("gold", GOLD, 0.55, 0.18)

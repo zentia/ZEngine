@@ -98,6 +98,13 @@ the cached height grid.
 
 ## Forbidden City (故宫, G key / 宫 button)
 
+The landmark now prefers `assets/forbidden_city.glb`, baked by Blender from
+`art/spec/forbidden_city.json` + `art/gen/build_forbidden_city.py`: real-scale
+太和殿 (double-eave hip roof with glazed tile ridges, dougong brackets, lattice
+windows, three-tier 须弥座 terrace and balustrades), 961 x 753 m palace walls and
+corner towers, merged into 5 material meshes (5790 faces). The parametric
+assembly below remains as a fallback when the GLB is absent.
+
 [scripts/forbidden_city.gd](scripts/forbidden_city.gd) builds a metre-scale
 landmark as modular "prefabs" (Unity prefab factory / UE modular kit style),
 with no external asset: a parametric `_hall()` (three-tier stone terrace, red
