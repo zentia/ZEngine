@@ -36,6 +36,9 @@ func _process(_delta: float) -> bool:
     ok = ok and atmo.get_child(0) is BackBufferCopy
     ok = ok and atmo.get_child(1).material is ShaderMaterial
     ok = ok and main.atmo_pass != null and not main.atmo_pass.visible
+    var asm: ShaderMaterial = main.atmo_pass.material
+    ok = ok and asm.get_shader_parameter("elev_lut") != null \
+            and asm.get_shader_parameter("relief_scale") > 0.0
 
     # Spherical navigation: moving along a tangent keeps us on the globe.
     var p0: Vector3 = main.player.position

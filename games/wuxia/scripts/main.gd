@@ -366,6 +366,17 @@ func _load_elevation() -> void:
     relief_scale = float(d["relief_scale"])
     elev_lut = d["data"]
 
+# Same LUT as a 289x145 greyscale texture, so the screen-space atmosphere pass
+# can reconstruct the real terrain occlusion instead of assuming a sphere.
+func _make_elev_texture() -> ImageTexture:
+    if elev_lut.is_empty(): return null
+    var img := Image.create(elev_w, elev_h, false, Image.FORMAT_RGBA8)
+    for j in range(elev_h):
+        for i in range(elev_w):
+            var v: float = clampf(float(elev_lut[j * elev_w + i]), 0.0, 1.0)
+            img.set_pixel(i, j, Color(v, v, v, 1.0))
+    return ImageTexture.create_from_image(img)
+
 func planet_h(lon: float, lat: float) -> float:
     if elev_lut.is_empty():
         return 0.0
@@ -517,6 +528,8 @@ uniform float tan_half_fov;
 uniform float aspect;
 uniform float planet_r;
 uniform float strength;
+uniform sampler2D elev_lut : filter_linear, repeat_disable;
+uniform float relief_scale;
 
 vec2 ray_sphere(vec3 ro, vec3 rd, float r) {
     float b = dot(ro, rd);
@@ -525,6 +538,19 @@ vec2 ray_sphere(vec3 ro, vec3 rd, float r) {
     if (h < 0.0) return vec2(-1.0, -1.0);
     h = sqrt(h);
     return vec2(-b - h, -b + h);
+}
+
+// Real terrain height (render units) in a radial direction, from the same
+// elevation LUT that generated the GLB. The globe is NOT a perfect sphere:
+// peaks reach relief_scale above planet_r, so a sphere-only occlusion would
+// light up rays that actually graze a mountain ridge and draw a jagged blue
+// staircase along the limb.
+float terrain_h(vec3 n) {
+    float lon = atan(-n.z, n.x);
+    float lat = asin(clamp(n.y, -1.0, 1.0));
+    vec2 uv = clamp(vec2((lon + PI) / (2.0 * PI), (lat + PI * 0.5) / PI),
+                    vec2(0.0), vec2(1.0));
+    return texture(elev_lut, uv).r * relief_scale;
 }
 
 void fragment() {
@@ -551,15 +577,18 @@ void fragment() {
             float tc = max(-dot(ro, rd), 0.0);
             vec3 q = ro + rd * tc;
             float dmin = length(q);
+            // Depth-buffer equivalent: occlusion by the real relief along this
+            // ray's closest-approach direction, not by an analytic sphere.
+            float surface_r = planet_r + terrain_h(q / max(dmin, 1.0));
             const int STEPS = 32;
             float seg = max((t1 - t0) / float(STEPS), 0.0);
             float acc = 0.0;
             for (int i = 0; i < STEPS; i++) {
                 vec3 p = ro + rd * (t0 + (float(i) + 0.5) * seg);
                 float r = length(p);
-                float h = max(r - planet_r, 0.0);
-                // Soft globe occlusion = continuous "GBuffer depth".
-                float visible = smoothstep(planet_r - soft, planet_r + soft, r);
+                float h = max(r - surface_r, 0.0);
+                // Soft terrain occlusion = continuous "GBuffer depth".
+                float visible = smoothstep(surface_r - soft, surface_r + soft, r);
                 float dens = exp(-h / H);
                 // Wide day ramp: bright day limb, dark night limb, no seam.
                 float sun = smoothstep(-0.35, 0.65, dot(p / max(r, 1.0), sd));
@@ -567,14 +596,20 @@ void fragment() {
             }
             float cos_t = dot(rd, sd);
             float phase = 0.75 + 0.25 * cos_t * cos_t;
-            float scatter = 1.0 - exp(-acc * phase / 380.0);
-            // Aerial perspective: haze grows towards the limb over the disc.
-            float aerial = smoothstep(planet_r - shell * 10.0, planet_r + shell * 0.5, dmin);
+            float scatter = 1.0 - exp(-acc * phase / 150.0);
+            // A disc-wide haze used to peak right at the limb and light up the
+            // stepped 288x144 GLB silhouette, drawing a jagged white/cyan
+            // crack. Keep only a weak, wide aerial perspective over the disc
+            // (flat at the silhouette, so no mesh outline is highlighted) and
+            // let the analytic shell supply the smooth arc on the sky side.
+            float disc = smoothstep(planet_r - shell * 20.0, surface_r, dmin);
+            float sky = smoothstep(surface_r, surface_r + shell * 0.5, dmin);
+            float aerial = 0.45 * disc + 0.55 * sky;
             // Twilight warmth near the terminator, Rayleigh blue elsewhere.
             float sd_dot = dot(q / max(dmin, 1.0), sd);
             float twilight = exp(-pow((sd_dot - 0.05) / 0.35, 2.0));
             vec3 tint = mix(vec3(0.24, 0.52, 1.00), vec3(1.00, 0.52, 0.28), twilight * 0.50);
-            float cam_fade = smoothstep(0.0, shell * 3.0, length(ro) - planet_r);
+            float cam_fade = smoothstep(0.0, shell * 3.0, length(ro) - surface_r);
             glow = tint * scatter * aerial * strength * 1.0 * cam_fade;
         }
     }
@@ -586,6 +621,10 @@ void fragment() {
     asm.set_shader_parameter("sun_dir", SUN_DIR)
     asm.set_shader_parameter("planet_r", PLANET_RADIUS)
     asm.set_shader_parameter("strength", 1.0)
+    var elev_tex := _make_elev_texture()
+    if elev_tex != null:
+        asm.set_shader_parameter("elev_lut", elev_tex)
+        asm.set_shader_parameter("relief_scale", relief_scale)
     rect.material = asm
     rect.visible = orbit_view
     atmo.add_child(rect)

@@ -134,15 +134,20 @@ geometry: `Atmosphere` is a `CanvasLayer` (layer -1, behind the HUD) holding a
 `BackBufferCopy` and a full-rect `ColorRect` with a `canvas_item` shader reading
 `hint_screen_texture`. Godot 4.3 has no global deferred rendering method
 (Forward+ is clustered forward), so this is the screen-space lighting pass for
-the atmosphere: a **thin-shell single-scattering integral** (32 steps), with the
-globe as a perfect sphere providing analytic depth. The shell is `0.032 * R`
-thick with `H = shell/3` density scale height; the sphere only bounds the
-integration interval, and the chord length vanishes continuously at its
-silhouette, so no projected ring can appear. Per step it accumulates
-`exp(-h/H) * soft_occlusion * wide_day_ramp`, then applies a Rayleigh-like
-phase, a bounded `1 - exp(-acc/380)` response, an aerial-perspective mask that
-grows towards the limb, twilight warmth near the terminator and a
-camera-height fade. `SUN_DIR` is shared by the `DirectionalLight3D` (aligned via
+the atmosphere: a **thin-shell single-scattering integral** (32 steps). The shell
+is `0.032 * R` thick with `H = shell/3` density scale height; the sphere only
+bounds the integration interval, and the chord length vanishes continuously at
+its silhouette, so no projected ring can appear. Occlusion is **terrain-aware**:
+`main.gd` bakes the same 289x145 elevation LUT used by the GLB into an
+`ImageTexture` uniform, and the shader samples the real relief along each ray's
+closest-approach direction (`surface_r = R + terrain_h * relief_scale`) instead
+of assuming a perfect sphere. Per step it accumulates
+`exp(-(r-surface_r)/H) * soft_terrain_occlusion * wide_day_ramp`, then applies a
+Rayleigh-like phase and a bounded `1 - exp(-acc/150)` response. The aerial mask
+is a wide, weak disc haze (`0.45`) plus the smooth sky-side arc (`0.55`): a
+disc-wide mask peaking at the limb used to light up the stepped 288x144 GLB
+silhouette and drew a jagged cyan/white crack along the edge. Twilight warmth
+near the terminator and a camera-height fade complete the pass. `SUN_DIR` is shared by the `DirectionalLight3D` (aligned via
 `Quaternion(Vector3(0,0,-1), -SUN_DIR)`, energy 1.6), the scattering pass and a
 dim blue orbit ambient, so the day/night terminator is consistent everywhere;
 the terminator crosses the initial orbit view (~69 deg from the sun). An earlier
