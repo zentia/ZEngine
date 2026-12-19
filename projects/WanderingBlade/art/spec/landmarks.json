@@ -1,0 +1,29 @@
+{
+  "schema": "zengine.blender-asset-spec/v1",
+  "name": "WanderingBlade_Landmarks",
+  "description": "Real-world Chinese landmarks for the 1:1 surface world: Tiananmen Square, Yangtze and Yellow River reaches (Natural Earth centerlines).",
+  "texture_dir": "textures",
+  "landmarks": [
+    {
+      "name": "tiananmen", "label": "天安门广场", "kind": "square",
+      "lon": 116.391, "lat": 39.905,
+      "square_width": 880.0, "square_depth": 500.0
+    },
+    {
+      "name": "yangtze", "label": "长江", "kind": "river",
+      "lon": 114.30, "lat": 30.20,
+      "river_names": ["Yangtze", "Chang Jiang"], "width": 1200.0, "reach_km": 30.0
+    },
+    {
+      "name": "yellow_river", "label": "黄河", "kind": "river",
+      "lon": 114.90, "lat": 35.10,
+      "river_names": ["Yellow", "Huang"], "width": 600.0, "reach_km": 30.0
+    }
+  ],
+  "palette": {
+    "red": "red_wall", "gold": "gold_tiles", "painting": "painting",
+    "stone": "stone", "pave": "pave", "wood": "wood", "water": "water",
+    "green": "painting"
+  },
+  "export": { "format": "GLB", "apply_modifiers": true }
+}

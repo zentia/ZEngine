@@ -45,6 +45,7 @@ var camera_rig: Node3D
 var cloud_shell: MeshInstance3D
 var surface_world: Node3D
 var surface_mode := false
+var landmark_index := 0
 var _surface_from_orbit := false
 var atmo_pass: ColorRect
 # Start in orbit. The player spawn (1.90, 0.60) is the MOUNTAIN_GATE landmark
@@ -374,6 +375,20 @@ func goto_forbidden_city() -> void:
                              surface_world.FORBIDDEN_LAT)
     surface_world.set_first_person(true)
     print("[WanderingBlade] goto Forbidden City")
+
+func goto_landmark(idx: int) -> void:
+    if surface_world == null: return
+    if not surface_mode:
+        toggle_surface()
+    var lm = surface_world.LANDMARKS[idx]
+    surface_world.set_origin(float(lm["lon"]), float(lm["lat"]))
+    surface_world.set_first_person(true)
+    print("[WanderingBlade] goto landmark=", lm["label"])
+
+func next_landmark() -> void:
+    if surface_world == null: return
+    landmark_index = (landmark_index + 1) % surface_world.LANDMARKS.size()
+    goto_landmark(landmark_index)
 
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and event.keycode == KEY_O:
@@ -852,6 +867,11 @@ func _process(delta: float) -> void:
                     view_tag += "  ·  FIRST PERSON"
                 if surface_world.is_forbidden_city():
                     view_tag += "  ·  故宫"
+                else:
+                    for lm in surface_world.LANDMARKS:
+                        if absf(surface_world.origin_lon - float(lm["lon"])) < 0.01 \
+                                and absf(surface_world.origin_lat - float(lm["lat"])) < 0.01:
+                            view_tag += "  ·  " + lm["label"]
         elif orbit_view:
             view_tag = "  ·  ORBIT" + ("  ·  SPIN" if orbit_spin else "")
         hud.set_status("WANDERING BLADE  ·  CHAPTER %d%s" % [chapter, view_tag],

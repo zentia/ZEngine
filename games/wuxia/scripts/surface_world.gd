@@ -11,6 +11,15 @@ const DETAIL_AMP := 45.0
 # Beijing 116.4 E / 39.9 N in radians; the Forbidden City origin.
 const FORBIDDEN_LON := 2.0314
 const FORBIDDEN_LAT := 0.6964
+# Other real-world landmarks (radians); GLBs built by art/gen/build_landmarks.py.
+const LANDMARKS := [
+    {"name": "tiananmen", "lon": 2.0305, "lat": 0.6965, "label": "天安门广场",
+     "glb": "res://assets/tiananmen.glb"},
+    {"name": "yangtze", "lon": 1.9939, "lat": 0.5271, "label": "长江",
+     "glb": "res://assets/yangtze.glb"},
+    {"name": "yellow_river", "lon": 2.0054, "lat": 0.6126, "label": "黄河",
+     "glb": "res://assets/yellow_river.glb"}
+]
 
 var director
 var touch
@@ -35,6 +44,7 @@ var view_yaw := 0.0
 var view_pitch := 0.0
 var terrain_mat: ShaderMaterial
 var city: Node3D
+var landmark_nodes := {}
 
 func _ready() -> void:
     _load_data()
@@ -57,6 +67,7 @@ func _ready() -> void:
     _make_terrain_material()
     rebuild()
     _sync_city()
+    _sync_landmarks()
 
 # Teleport the floating origin to a different real-world lon/lat and rebuild
 # the clipmap, trees and landmarks around it.
@@ -76,6 +87,7 @@ func set_origin(lon: float, lat: float) -> void:
     rebuild_accum = 0.0
     rebuild()
     _sync_city()
+    _sync_landmarks()
     print("[WanderingBlade] surface origin=", lon, ",", lat)
 
 func is_forbidden_city() -> bool:
@@ -92,6 +104,22 @@ func _sync_city() -> void:
         city.call("build", altitude(origin_lon, origin_lat))
     elif city != null:
         city.visible = near
+
+func _sync_landmarks() -> void:
+    for lm in LANDMARKS:
+        var near: bool = absf(origin_lon - float(lm["lon"])) < 0.01 \
+                and absf(origin_lat - float(lm["lat"])) < 0.01
+        var node: Node3D = landmark_nodes.get(lm["name"])
+        if near and node == null:
+            var packed := load(lm["glb"]) as PackedScene
+            if packed != null:
+                node = packed.instantiate()
+                node.name = "Landmark_" + lm["name"]
+                add_child(node)
+                landmark_nodes[lm["name"]] = node
+        if node != null:
+            node.visible = near
+            node.position = Vector3(0, altitude(origin_lon, origin_lat), 0)
 
 func set_first_person(v: bool) -> void:
     first_person = v

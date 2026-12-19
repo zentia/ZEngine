@@ -115,6 +115,16 @@ Each material now uses a 512x512 tiling texture baked by
 so the textures keep a constant physical size. The parametric
 assembly below remains as a fallback when the GLB is absent.
 
+## Other Chinese landmarks (景 button)
+
+景 cycles 天安门广场 (116.391 E / 39.905 N), 长江 (114.30 E / 30.20 N) and
+黄河 (114.90 E / 35.10 N), baked into local-metre GLBs by
+`art/gen/build_landmarks.py` from `art/spec/landmarks.json` and the Natural Earth
+river centerlines: the square has 天安门城楼, 金水桥, 纪念碑, 大会堂/国博 and
+880 x 500 m paving; the rivers are real centerline ribbons with levees and a
+bridge. `surface_world._sync_landmarks()` instantiates the matching GLB when
+the floating origin is nearby, and the HUD shows its label.
+
 [scripts/forbidden_city.gd](scripts/forbidden_city.gd) builds a metre-scale
 landmark as modular "prefabs" (Unity prefab factory / UE modular kit style),
 with no external asset: a parametric `_hall()` (three-tier stone terrace, red

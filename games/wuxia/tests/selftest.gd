@@ -188,6 +188,12 @@ func _process(_delta: float) -> bool:
     var g1: float = sw.height_at_local(sw.surface_cam.global_position.x,
                                        sw.surface_cam.global_position.z)
     ok = ok and cam_y2 >= g1 + 1.9
+    # 景 button cycles real-world landmarks and instantiates their GLBs.
+    main.next_landmark()
+    ok = ok and absf(sw.origin_lon - float(sw.LANDMARKS[1]["lon"])) < 1e-6
+    ok = ok and sw.landmark_nodes.has("yangtze")
+    var lm_node: Node3D = sw.landmark_nodes["yangtze"]
+    ok = ok and lm_node != null and lm_node.visible
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,
