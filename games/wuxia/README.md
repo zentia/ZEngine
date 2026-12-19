@@ -46,3 +46,26 @@ Expected: `WUXIA_DIRECTOR_READY ... wardens=6`,
 `WUXIA_RULES_OK=true` with exit 0. The headless (dummy rendering driver) run may
 log `ERROR: Parameter "m" is null` from `mesh_get_surface_count` while importing
 GLB meshes; that is a dummy-driver limitation, not an asset/project error.
+
+## Android export (真机试玩)
+
+`export_presets.cfg` is an arm64-v8a-only Android preset
+(`com.zentia.wanderingblade`, min SDK 21, target 34) with `use_gradle_build=false`,
+so no Gradle/Android Studio is needed. On this host:
+
+- `Godot_v4.3-stable_export_templates.tpz` → `~/.local/share/godot/export_templates/4.3.stable/`
+  (only `android_debug.apk`, `android_release.apk`, `android_source.zip`, `version.txt`).
+- Godot Editor Settings: `export/android/java_sdk_path=/usr/lib/jvm/java-17-openjdk-arm64`,
+  `export/android/android_sdk_path=/root/workspace/.build-deps/android-sdk` — a
+  minimal SDK layout assembled from symlinks to the system `aapt`/`apksigner`/
+  `zipalign`/`adb` plus `platform-34/android.jar`.
+- Godot's auto-generated debug keystore signs `--export-debug`; `--export-release`
+  needs a configured release keystore.
+
+```sh
+G=/root/workspace/.build-deps/godot/Godot_v4.3-stable_linux.arm64
+$G --headless --path games/wuxia --export-debug "Android" \
+    /sdcard/Download/DSH-Go/WanderingBlade-godot-debug.apk
+apksigner verify --min-sdk-version 21 \
+    /sdcard/Download/DSH-Go/WanderingBlade-godot-debug.apk
+```
