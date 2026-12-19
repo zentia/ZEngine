@@ -43,7 +43,8 @@ func _layout() -> void:
         {"id": "sprint", "pos": Vector2(bx - 90, by + 60), "r": 34.0, "label": "疾"},
         {"id": "orbit", "pos": Vector2(bx - 200, by - 210), "r": 34.0, "label": "瞰"},
         {"id": "zoom_in", "pos": Vector2(bx - 280, by - 270), "r": 30.0, "label": "+"},
-        {"id": "zoom_out", "pos": Vector2(bx - 280, by - 190), "r": 30.0, "label": "-"}
+        {"id": "zoom_out", "pos": Vector2(bx - 280, by - 190), "r": 30.0, "label": "-"},
+        {"id": "spin", "pos": Vector2(bx - 280, by - 110), "r": 30.0, "label": "转"}
     ]
     for b in buttons:
         var id: String = b["id"]
@@ -80,6 +81,9 @@ func _input(event: InputEvent) -> void:
     if event is InputEventScreenDrag and _touches.has(event.index):
         _touches[event.index] = event.position
         _update_pinch()
+        if (director != null and director.orbit_view and _touches.size() == 1
+                and event.index != _joy_index and not _btn_indices.has(event.index)):
+            director.rotate_orbit(-event.relative.x * 0.005, -event.relative.y * 0.005)
 
 func _update_pinch() -> void:
     if _touches.size() != 2:
@@ -158,3 +162,5 @@ func _press(id: String, down: bool) -> void:
             if down: director.zoom_orbit(-0.4)
         "zoom_out":
             if down: director.zoom_orbit(0.4)
+        "spin":
+            if down: director.toggle_spin()

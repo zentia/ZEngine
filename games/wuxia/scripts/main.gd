@@ -40,6 +40,9 @@ var world_env: Environment
 var camera_rig: Node3D
 var orbit_view := false
 var orbit_zoom := 2.6
+var orbit_lon := 1.90
+var orbit_lat := 0.60
+var orbit_spin := false
 
 func _ready() -> void:
     _build_world()
@@ -65,9 +68,23 @@ func toggle_orbit() -> void:
 func zoom_orbit(delta: float) -> void:
     orbit_zoom = clampf(orbit_zoom + delta, 1.3, 8.0)
 
+func rotate_orbit(dlon: float, dlat: float) -> void:
+    orbit_lon = fmod(orbit_lon + dlon + PI, 2.0 * PI) - PI
+    orbit_lat = clampf(orbit_lat + dlat, -1.45, 1.45)
+
+func toggle_spin() -> void:
+    orbit_spin = not orbit_spin
+    print("[WanderingBlade] orbit spin=", orbit_spin)
+
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and event.keycode == KEY_O:
         toggle_orbit()
+    elif event is InputEventKey and event.pressed and orbit_view:
+        if event.keycode == KEY_LEFT: rotate_orbit(-0.12, 0.0)
+        elif event.keycode == KEY_RIGHT: rotate_orbit(0.12, 0.0)
+        elif event.keycode == KEY_UP: rotate_orbit(0.0, 0.10)
+        elif event.keycode == KEY_DOWN: rotate_orbit(0.0, -0.10)
+        elif event.keycode == KEY_R: toggle_spin()
     elif event is InputEventMouseButton and event.pressed and orbit_view:
         if event.button_index == MOUSE_BUTTON_WHEEL_UP:
             zoom_orbit(-0.3)
@@ -269,6 +286,8 @@ func _advance_chapter() -> void:
         print("[WanderingBlade] Chapter 3 - The Blade Rests. Court cleared, ", hp, " hp left.")
 
 func _process(delta: float) -> void:
+    if orbit_view and orbit_spin:
+        rotate_orbit(delta * 0.06, 0.0)
     strike_cooldown = max(0.0, strike_cooldown - delta)
     qi = min(max_qi, qi + delta * 3.0)
     var active_positions := []
@@ -296,7 +315,7 @@ func _process(delta: float) -> void:
     if hud != null:
         var ll := lonlat_of(player.position.normalized())
         hud.set_status("WANDERING BLADE  ·  CHAPTER %d%s" %
-                       [chapter, "  ·  ORBIT" if orbit_view else ""],
+                       [chapter, ("  ·  ORBIT" + ("  ·  SPIN" if orbit_spin else "")) if orbit_view else ""],
                        "HP %d/%d   QI %d/%d   TECHNIQUE %s   KILLS %d" %
                        [max(0, hp), max_hp, int(qi), int(max_qi), technique, kills],
                         region_at(player.position), ll, nearest, active_positions, orbit_zoom)

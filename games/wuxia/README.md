@@ -57,6 +57,8 @@ the globe centre, fog off, far 60000) so the whole textured Earth is visible;
 toggle again to return to the third-person surface view.
 In orbit view the globe is zoomable: + / - buttons, two-finger pinch, mouse
 wheel (or `zoom_orbit()`), clamped to 1.3..8.0 planet radii; HUD shows ZOOM.
+It is rotatable too: single-finger drag (or arrow keys) changes orbit lon/lat,
+and 转 / keyboard R toggles slow auto-spin; `rotate_orbit()` clamps latitude.
 Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`,
 `touch_controls.gd`.
 

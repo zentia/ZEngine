@@ -12,7 +12,10 @@ func _process(delta: float) -> void:
     if orbit_view:
         # Space view: pull out to 2.6 radii and look at the planet centre,
         # with the north pole (Godot +Y) up.
-        var want: Vector3 = up * (float(director.PLANET_RADIUS) * float(director.orbit_zoom))
+        var lon: float = director.orbit_lon
+        var lat: float = director.orbit_lat
+        var dir := Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon))
+        var want: Vector3 = dir * (float(director.PLANET_RADIUS) * float(director.orbit_zoom))
         global_position = global_position.lerp(want, clamp(delta * 3.0, 0.0, 1.0))
         cam.look_at(Vector3.ZERO, Vector3(0, 1, 0))
     else:
