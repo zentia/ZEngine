@@ -2,6 +2,8 @@ extends CanvasLayer
 
 var title: Label
 var status: Label
+var region_label: Label
+var minimap: Control
 
 func _ready() -> void:
     title = Label.new()
@@ -12,7 +14,22 @@ func _ready() -> void:
     status.position = Vector2(24, 48)
     status.text = "HP 140/140   QI 60/60   TECHNIQUE Hard   KILLS 0"
     add_child(status)
+    region_label = Label.new()
+    region_label.position = Vector2(24, 76)
+    region_label.text = "MOUNTAIN GATE   POS 0,0   NEAREST -"
+    add_child(region_label)
+    minimap = Control.new()
+    minimap.set_script(load("res://scripts/minimap.gd"))
+    minimap.position = Vector2(24, 104)
+    minimap.custom_minimum_size = Vector2(148, 148)
+    add_child(minimap)
 
-func set_status(title_text: String, status_text: String) -> void:
+func set_status(title_text: String, status_text: String, region: String,
+                pos: Vector3, nearest: float, wardens: Array) -> void:
     if title != null: title.text = title_text
     if status != null: status.text = status_text
+    if region_label != null:
+        region_label.text = "%s   POS %.0f,%.0f   NEAREST %.1f" % \
+            [region, pos.x, -pos.z, nearest]
+    if minimap != null:
+        minimap.set_state(pos, wardens)

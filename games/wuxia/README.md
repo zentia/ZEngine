@@ -1,6 +1,6 @@
 # Wandering Blade (Godot host)
 
-Playable 3D wuxia skeleton on Godot 4.3: Godot owns the window, render loop and
+Playable 3D wuxia open world on Godot 4.3: Godot owns the window, render loop and
 scene graph; the art is authored by AI through headless Blender (bpy scripts in
 `projects/WanderingBlade/art/gen/`, specs in `art/spec/`). This is the
 "open-source host engine" side of the ZEngine capability-slicing plan.
@@ -10,12 +10,13 @@ scene graph; the art is authored by AI through headless Blender (bpy scripts in
 | GLB | Spec | Generator |
 |---|---|---|
 | `assets/hero.glb` (detailed wuxia swordsman, 63 meshes / 10 materials) | `art/spec/hero.json` | `art/gen/build_hero.py` |
-| `assets/courtyard.glb` | `art/spec/courtyard.json` | `art/gen/build_courtyard.py` |
+| `assets/world.glb` (320x320 height field, 5 regions, 166 meshes) | `art/spec/world.json` | `art/gen/build_world.py` |
 | `assets/warden.glb` | `art/spec/warden.json` | `art/gen/build_warden.py` |
+| `assets/courtyard.glb` (small courtyard sample, currently not instanced) | `art/spec/courtyard.json` | `art/gen/build_courtyard.py` |
 
 ```sh
-blender -b --python projects/WanderingBlade/art/gen/build_courtyard.py -- \
-    --spec projects/WanderingBlade/art/spec/courtyard.json --out /sdcard/Download/DSH-Go/courtyard.glb
+blender -b --python projects/WanderingBlade/art/gen/build_world.py -- \
+    --spec projects/WanderingBlade/art/spec/world.json --out /sdcard/Download/DSH-Go/world.glb
 ```
 
 Copy the GLB into `games/wuxia/assets/` and let Godot import it (`.godot/` is
@@ -24,13 +25,17 @@ gitignored, `*.glb.import` files are checked in).
 ## Game logic
 
 `scenes/main.tscn` holds one `Main` node with [scripts/main.gd](scripts/main.gd),
-which builds the world at runtime: courtyard, sky, sun, `CharacterBody3D` player
-with the hero GLB, six stone wardens (one GLB instantiated six times), a
-follow camera and a CanvasLayer HUD. Rules are ported from
+which builds the world at runtime: the world GLB, sky with distance fog (70..250),
+sun, `CharacterBody3D` player with the hero GLB, six stone wardens (one GLB
+instantiated six times across the regions), a wide third-person follow camera
+(68° FOV, far 800) and a CanvasLayer HUD with region name, POS, nearest-foe
+distance and a 148px minimap. `main.gd` mirrors `TerrainH` so the player and
+wardens sit on the height field; AI stays local (strike 4.5, retaliation 3.0).
+Rules are ported from
 `projects/WanderingBlade/Scripts/BladeDirector.ts`:
 WASD move, LeftShift sprint, 1/2/3 technique, Space/J strike, Q gather qi;
 Hard > Soft > Odd > Hard (x1.5 / x0.65), three chapters of wardens.
-Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`.
+Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`.
 
 ## Headless gates (aarch64 host)
 
@@ -41,8 +46,8 @@ $G --headless --path games/wuxia --quit-after 120      # run 120 frames
 $G --headless --path games/wuxia --script res://tests/selftest.gd  # rule gate
 ```
 
-Expected: `WUXIA_DIRECTOR_READY ... wardens=6`,
-`WUXIA_ASSETS courtyard_meshes=59 hero_nodes=65 warden_nodes=12`,
+Expected: `WUXIA_DIRECTOR_READY ... wardens=6 world=true`,
+`WUXIA_ASSETS world_meshes=166 hero_nodes=65 warden_nodes=12`,
 `WUXIA_RULES_OK=true` with exit 0. The headless (dummy rendering driver) run may
 log `ERROR: Parameter "m" is null` from `mesh_get_surface_count` while importing
 GLB meshes; that is a dummy-driver limitation, not an asset/project error.

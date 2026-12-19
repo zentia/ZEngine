@@ -1,0 +1,40 @@
+{
+  "schema": "zengine.blender-asset-spec/v1",
+  "name": "WanderingBlade_World",
+  "description": "320x320 continuous height-field open world: 5 regions, 22 distant mountains, 4 stone roads, landmarks.",
+  "units": "meters",
+  "terrain": {
+    "extent": 320.0,
+    "grid": 64,
+    "flat_start_radius": 22.0,
+    "road_width": 3.4,
+    "road_segment": 4.6,
+    "mountain_count": 22
+  },
+  "palette": {
+    "grass": [0.24, 0.34, 0.20, 1.0],
+    "rock": [0.42, 0.42, 0.40, 1.0],
+    "snow": [0.88, 0.92, 0.96, 1.0],
+    "water": [0.16, 0.38, 0.52, 1.0],
+    "stone": [0.44, 0.46, 0.44, 1.0],
+    "pillar": [0.55, 0.13, 0.12, 1.0],
+    "roof": [0.18, 0.20, 0.25, 1.0],
+    "bamboo": [0.20, 0.42, 0.20, 1.0],
+    "wood": [0.36, 0.24, 0.16, 1.0]
+  },
+  "regions": {
+    "MOUNTAIN GATE": [0, 0],
+    "SNOW RIDGE": [0, 90],
+    "BAMBOO SEA": [85, 10],
+    "ANCIENT PAGODA": [-95, -25],
+    "RIVER FORD": [0, -95],
+    "VILLAGE": [40, -40]
+  },
+  "roads": [
+    [[0, -16], [0, 90]],
+    [[0, 0], [85, 10]],
+    [[0, 0], [-95, -25]],
+    [[0, -16], [0, -95]]
+  ],
+  "export": { "format": "GLB", "apply_modifiers": true }
+}

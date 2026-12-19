@@ -20,6 +20,7 @@ func _physics_process(delta: float) -> void:
     velocity = dir * (SPEED * (1.8 if sprint else 1.0))
     velocity.y = 0.0
     move_and_slide()
+    position.y = director.terrain_height(position.x, -position.z) + 0.05
 
     if dir.length() > 0.0:
         rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), delta * 10.0)
