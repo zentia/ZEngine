@@ -48,6 +48,10 @@ func _process(_delta: float) -> bool:
     var qi_btn = touch.buttons[4]
     touch._on_touch(qi_btn["pos"], true, 9)
     ok = ok and main.qi > 0.0
+    main.toggle_orbit()
+    ok = ok and main.orbit_view and main.camera_rig.orbit_view
+    main.toggle_orbit()
+    ok = ok and not main.orbit_view
     print("WUXIA_RULES_OK=", ok, " strike_damage=", before - after,
           " globe_radius=", moved.length(),
           " touch_joy=", touch.joystick.y, " touch_technique=", main.technique,

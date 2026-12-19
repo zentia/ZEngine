@@ -36,6 +36,9 @@ var strike_cooldown := 0.0
 var wardens := []
 var player: CharacterBody3D
 var hud: CanvasLayer
+var world_env: Environment
+var camera_rig: Node3D
+var orbit_view := false
 
 func _ready() -> void:
     _build_world()
@@ -48,6 +51,19 @@ func _count_nodes(n: Node) -> int:
     for c in n.get_children():
         total += _count_nodes(c)
     return total
+
+func toggle_orbit() -> void:
+    orbit_view = not orbit_view
+    if camera_rig != null:
+        camera_rig.orbit_view = orbit_view
+    if world_env != null:
+        # Distance fog would otherwise wash out the whole globe from space.
+        world_env.fog_enabled = not orbit_view
+    print("[WanderingBlade] orbit view=", orbit_view)
+
+func _input(event: InputEvent) -> void:
+    if event is InputEventKey and event.pressed and event.keycode == KEY_O:
+        toggle_orbit()
 
 # --- spherical navigation -------------------------------------------------
 # Mirrors planet_h() in art/gen/build_planet.py (continents + coast noise + ridges).
@@ -135,6 +151,7 @@ func _build_world() -> void:
     env.fog_depth_end = 3000.0
     sky.environment = env
     add_child(sky)
+    world_env = env
 
     var sun := DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-45, 30, 0)
@@ -178,9 +195,10 @@ func _build_world() -> void:
     var cam := Camera3D.new()
     cam.current = true
     cam.fov = 68.0
-    cam.far = 20000.0
+    cam.far = 60000.0
     rig.add_child(cam)
     add_child(rig)
+    camera_rig = rig
 
     hud = CanvasLayer.new()
     hud.set_script(load("res://scripts/hud.gd"))
@@ -268,7 +286,8 @@ func _process(delta: float) -> void:
                 return
     if hud != null:
         var ll := lonlat_of(player.position.normalized())
-        hud.set_status("WANDERING BLADE  ·  CHAPTER %d" % chapter,
+        hud.set_status("WANDERING BLADE  ·  CHAPTER %d%s" %
+                       [chapter, "  ·  ORBIT" if orbit_view else ""],
                        "HP %d/%d   QI %d/%d   TECHNIQUE %s   KILLS %d" %
                        [max(0, hp), max_hp, int(qi), int(max_qi), technique, kills],
                        region_at(player.position), ll, nearest, active_positions)

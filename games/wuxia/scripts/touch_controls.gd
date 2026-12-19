@@ -38,7 +38,8 @@ func _layout() -> void:
         {"id": "soft", "pos": Vector2(bx - 110, by - 160), "r": 36.0, "label": "软"},
         {"id": "odd", "pos": Vector2(bx - 40, by - 190), "r": 36.0, "label": "奇"},
         {"id": "qi", "pos": Vector2(bx - 160, by + 20), "r": 34.0, "label": "气"},
-        {"id": "sprint", "pos": Vector2(bx - 90, by + 60), "r": 34.0, "label": "疾"}
+        {"id": "sprint", "pos": Vector2(bx - 90, by + 60), "r": 34.0, "label": "疾"},
+        {"id": "orbit", "pos": Vector2(bx - 200, by - 210), "r": 34.0, "label": "瞰"}
     ]
     for b in buttons:
         var id: String = b["id"]
@@ -114,3 +115,5 @@ func _press(id: String, down: bool) -> void:
             if down: director.qi = min(director.max_qi, director.qi + 20.0)
         "sprint":
             sprint_held = down
+        "orbit":
+            if down: director.toggle_orbit()

@@ -47,9 +47,12 @@ upright. AI stays local (strike 4.5, retaliation 3.0). Rules are ported from
 WASD move, LeftShift sprint, 1/2/3 technique, Space/J strike, Q gather qi;
 Hard > Soft > Odd > Hard (x1.5 / x0.65), three chapters of wardens.
 On phones a full-screen [scripts/touch_controls.gd](scripts/touch_controls.gd) layer
-adds a left virtual joystick and right buttons 击 / 硬 / 软 / 奇 / 气 / 疾 via
+adds a left virtual joystick and right buttons 击 / 硬 / 软 / 奇 / 气 / 疾 / 瞰 via
 `InputEventScreenTouch` (mouse fallback for desktop). `selftest.gd` simulates
 joystick drags and button presses as an offline gate.
+瞰 (or keyboard O) toggles a space orbit view (camera at 2.6 radii looking at
+the globe centre, fog off, far 60000) so the whole textured Earth is visible;
+toggle again to return to the third-person surface view.
 Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`,
 `touch_controls.gd`.
 
