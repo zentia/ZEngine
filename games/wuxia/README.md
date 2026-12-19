@@ -56,9 +56,17 @@ green biome pixels. Moving 256 m recentres the origin and rebuilds blocks
 (floating origin). 地 toggles this mode vs. the global orbit preview; joystick
 or WASD walks, Shift sprints.
 Recentring uses horizontal travel only (altitude alone must not trigger it).
-In orbit view, pressing + at the closest zoom (1.25 radii) also lands directly
-in this surface mode. Inside surface mode + switches to a first-person
-eye-height (1.7 m) view of the 1.8 m hero, - returns to third person.
+Zoom is continuous across the scale boundary: from the closest orbit zoom (1.25
+radii) one more zoom-in step — wheel, pinch or + — lands **directly in a
+first-person eye-height (1.7 m) view**, so no separate 地 button is needed to
+reach a human-scale perspective. Zooming out reverses the chain: first person
+→ third person → orbit view (`zoom_orbit()` / `touch_controls.gd`). HUD shows
+`1:1 SURFACE · FIRST PERSON` and `EYE 1.7 m / ELEV ... m` instead of the orbit
+ZOOM/ALT, with lon/lat taken from the floating-origin player.
+Clipmap triangles wind with +Y normals (an inverted winding culled the ground
+and left only blue sky and trees), and daymap pixels are converted
+sRGB→linear before being written as vertex colours so the 1.6-energy sun does
+not wash the terrain out to pale green.
 The surface has smooth normals and a constant sea level; sea/coast/river/lake
 faces use a second `Earth_Ocean` material on the same daymap (roughness 0.22,
 metallic 0.15) for a water-like sheen instead of faceted blue blocks.

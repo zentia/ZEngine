@@ -89,6 +89,11 @@ func _process(_delta: float) -> bool:
     ok = ok and main.surface_mode
     ok = ok and not main.atmo_pass.visible  # no space scattering on the ground
     ok = ok and main.surface_world.get_node_or_null("SurfacePlayer/SurfaceHero") != null
+    # Clipmap triangles must face up (+Y normals), or the ground is culled and
+    # the 1:1 view shows nothing but blue sky and trees.
+    var blk: ArrayMesh = main.surface_world.blocks.get_child(0).mesh
+    var nrm: PackedVector3Array = blk.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+    ok = ok and nrm.size() > 0 and nrm[0].y > 0.0
     main.surface_world._process(0.016)
     ok = ok and absf(main.surface_world.surface_cam.global_position.y -
                      main.surface_world.local_pos.y - 22.0) < 1.0
@@ -103,6 +108,7 @@ func _process(_delta: float) -> bool:
     main.orbit_view = true
     touch._on_touch(zin["pos"], true, 13)
     ok = ok and main.surface_mode  # zoom-in at the limit lands on the surface
+    ok = ok and main.surface_world.first_person  # ...at human eye height
     touch._on_touch(zin["pos"], false, 13)
     main.toggle_surface()
     main.orbit_zoom = 2.6
@@ -112,7 +118,14 @@ func _process(_delta: float) -> bool:
     ok = ok and main.orbit_zoom <= 100000.0 and main.orbit_zoom > 1000.0
     main.zoom_orbit(-100.0)
     ok = ok and main.orbit_zoom >= 1.25 and main.orbit_zoom < 1.3
+    # Wheel/pinch zoom continues past the lower bound into a first-person 1:1
+    # view, and zooming out reverses the whole chain back to orbit.
     main.zoom_orbit(-100.0)
+    ok = ok and main.surface_mode and main.surface_world.first_person
+    main.zoom_orbit(0.25)
+    ok = ok and not main.surface_world.first_person
+    main.zoom_orbit(0.25)
+    ok = ok and not main.surface_mode and main.orbit_view
     ok = ok and main.orbit_zoom >= 1.25  # outside every atmosphere shell
     main.orbit_zoom = 2.6
     main.rotate_orbit(0.5, 0.2)

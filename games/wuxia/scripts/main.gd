@@ -45,6 +45,7 @@ var camera_rig: Node3D
 var cloud_shell: MeshInstance3D
 var surface_world: Node3D
 var surface_mode := false
+var _surface_from_orbit := false
 var atmo_pass: ColorRect
 var orbit_view := false
 var orbit_zoom := 2.6
@@ -295,12 +296,27 @@ func orbit_alt() -> float:
     return PLANET_RADIUS * (orbit_zoom - 1.0)
 
 func zoom_orbit(delta: float) -> void:
+    # Zoom is continuous across the scale boundary: past the closest global
+    # preview we land in the 1:1 surface world at human eye height, and zooming
+    # out steps back to third person and then to the orbit view. This makes the
+    # wheel / pinch / + inputs reach a real first-person view without needing
+    # a separate 地 button.
+    if surface_mode:
+        if delta > 0.0 and surface_world != null:
+            if surface_world.first_person:
+                surface_world.set_first_person(false)
+            else:
+                toggle_surface()
+        return
+    if delta < 0.0 and orbit_view and orbit_zoom <= ORBIT_MIN_ZOOM + 0.0001:
+        toggle_surface()
+        if surface_world != null: surface_world.set_first_person(true)
+        return
     # Multiplicative (exponential) zoom: one step is a constant ratio at any
     # scale. The lower bound keeps the orbit camera OUTSIDE every shell (largest
     # atmosphere shell is R+700) and far enough that the 4K global daymap has
     # useful resolution: 1.25 radii is ~1590 m above sea level. Camera far
-    # grows with the zoom (see camera_rig.gd); at the lower bound the + button
-    # lands in the 1:1 surface mode (see touch_controls.gd).
+    # grows with the zoom (see camera_rig.gd).
     orbit_zoom = clampf(orbit_zoom * exp(delta), ORBIT_MIN_ZOOM, ORBIT_MAX_ZOOM)
 
 func rotate_orbit(dlon: float, dlat: float) -> void:
@@ -315,6 +331,8 @@ func toggle_spin() -> void:
     print("[WanderingBlade] orbit spin=", orbit_spin)
 
 func toggle_surface() -> void:
+    if not surface_mode:
+        _surface_from_orbit = orbit_view
     surface_mode = not surface_mode
     if camera_rig != null:
         var orbit_cam := camera_rig.get_child(0) as Camera3D
@@ -333,6 +351,14 @@ func toggle_surface() -> void:
         world_env.sky = sky_ground
         world_env.fog_enabled = not surface_mode
     orbit_view = false
+    # Leaving a zoom-driven landing returns to the orbit view (so the wheel can
+    # keep zooming out); leaving the 地 button returns to third person.
+    if not surface_mode and _surface_from_orbit:
+        orbit_view = true
+        if camera_rig != null: camera_rig.orbit_view = true
+        # The surface mode owns sky/fog/ambient; force the orbit environment
+        # back (starfield, no fog) rather than relying on the cached state.
+        _sync_orbit_environment(true)
     _sync_atmosphere_visibility()
     print("[WanderingBlade] surface mode=", surface_mode)
 
@@ -345,7 +371,7 @@ func _input(event: InputEvent) -> void:
         elif event.keycode == KEY_UP: rotate_orbit(0.0, 0.10)
         elif event.keycode == KEY_DOWN: rotate_orbit(0.0, -0.10)
         elif event.keycode == KEY_R: toggle_spin()
-    elif event is InputEventMouseButton and event.pressed and orbit_view:
+    elif event is InputEventMouseButton and event.pressed and (orbit_view or surface_mode):
         if event.button_index == MOUSE_BUTTON_WHEEL_UP:
             zoom_orbit(-0.22)
         elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -788,8 +814,20 @@ func _process(delta: float) -> void:
                 return
     if hud != null:
         var ll := lonlat_of(player.position.normalized())
-        hud.set_status("WANDERING BLADE  ·  CHAPTER %d%s" %
-                       [chapter, ("  ·  ORBIT" + ("  ·  SPIN" if orbit_spin else "")) if orbit_view else ""],
+        var view_tag: String = ""
+        var scale_text: String = ""
+        if surface_mode:
+            view_tag = "  ·  1:1 SURFACE"
+            if surface_world != null:
+                ll = Vector2(surface_world.player_lon, surface_world.player_lat)
+                var eye_label: String = "EYE 1.7 m" if surface_world.first_person else "CAM 22 m"
+                scale_text = "1:1  %s  ELEV %d m" % [eye_label, int(surface_world.local_pos.y)]
+                if surface_world.first_person:
+                    view_tag += "  ·  FIRST PERSON"
+        elif orbit_view:
+            view_tag = "  ·  ORBIT" + ("  ·  SPIN" if orbit_spin else "")
+        hud.set_status("WANDERING BLADE  ·  CHAPTER %d%s" % [chapter, view_tag],
                        "HP %d/%d   QI %d/%d   TECHNIQUE %s   KILLS %d" %
                        [max(0, hp), max_hp, int(qi), int(max_qi), technique, kills],
-                        region_at(player.position), ll, nearest, active_positions, orbit_zoom)
+                        region_at(player.position), ll, nearest, active_positions,
+                        orbit_zoom, scale_text)

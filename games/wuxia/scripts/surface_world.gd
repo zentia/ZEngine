@@ -128,7 +128,9 @@ func _make_block(cx: float, cz: float, size: float, seg: int, detail: float) -> 
             var ll := _lonlat_of(x, z)
             var y: float = altitude(ll.x, ll.y) - curvature(x, z) + fbm(x, z, detail)
             row.append(Vector3(x, y, z))
-            crow.append(_day_color(ll.x, ll.y))
+            # Daymap pixels are sRGB; vertex colours are linear, otherwise the
+            # 1.6-energy sun washes the terrain out to a pale white-green.
+            crow.append(_day_color(ll.x, ll.y).srgb_to_linear())
         verts.append(row)
         cols.append(crow)
     for j in range(seg):
@@ -142,11 +144,11 @@ func _make_block(cx: float, cz: float, size: float, seg: int, detail: float) -> 
             var cc: Color = cols[j + 1][i + 1]
             var cd: Color = cols[j + 1][i]
             st.set_color(ca); st.add_vertex(a)
-            st.set_color(cc); st.add_vertex(c)
             st.set_color(cb); st.add_vertex(b)
-            st.set_color(ca); st.add_vertex(a)
-            st.set_color(cd); st.add_vertex(d)
             st.set_color(cc); st.add_vertex(c)
+            st.set_color(ca); st.add_vertex(a)
+            st.set_color(cc); st.add_vertex(c)
+            st.set_color(cd); st.add_vertex(d)
     st.generate_normals()
     var mi := MeshInstance3D.new()
     mi.mesh = st.commit()
