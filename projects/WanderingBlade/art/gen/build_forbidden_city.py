@@ -184,6 +184,55 @@ def build(spec):
         hip_roof(gold, paint, cx, cy, 18, 18, wh + 9, wh + 14, 1.6, 1.4)
         hip_roof(gold, paint, cx, cy, 13, 13, wh + 14, wh + 18, 1.2, 1.2)
 
+    pave, water = B["pave"], B["water"]
+    # 金砖广场铺装 covers the procedural terrain's yellow daymap ripples.
+    pave.box((0, 0, 0.15), (200, 420, 0.3))
+    stone.box((0, 0, 0.36), (12, 420, 0.12))
+    # 内金水河 + 金水桥 (5 bridges)
+    water.box((0, -190, 0.2), (200, 12, 0.25))
+    for i in range(5):
+        x = (i - 2) * 24
+        stone.box((x, -190, 1.2), (10, 16, 0.8))
+        for s in (-1, 1):
+            stone.box((x + s * 4.6, -190, 2.0), (0.5, 16, 1.6))
+    # 筒子河 moat outside the walls
+    for sy in (-1, 1):
+        water.box((0, sy * (wy / 2 + 30), 0.2), (wx + 60, 52, 0.25))
+    for sx in (-1, 1):
+        water.box((sx * (wx / 2 + 30), 0, 0.2), (52, wy, 0.25))
+
+    def hall(cy, w, d, bh, rise, double_eave=False):
+        """Generic central-axis hall: podium, body, columns, painted frieze, hip roof."""
+        pod = 2.4
+        stone.box((0, cy, pod / 2), (w + 4, d + 4, pod))
+        red.box((0, cy, pod + bh / 2), (w, d, bh))
+        nc = max(2, int(w / 6))
+        for i in range(nc + 1):
+            x = -w / 2 + i * w / nc
+            for sy in (-1, 1):
+                wood.box((x, cy + sy * (d / 2 + 0.3), pod + bh / 2), (0.6, 0.6, bh))
+        paint.box((0, cy, pod + bh + 0.3), (w + 1, d + 1, 0.7))
+        hip_roof(gold, paint, 0, cy, w + 6, d + 6,
+                 pod + bh - 1.0, pod + bh + rise, 1.8, 1.6)
+        if double_eave:
+            hip_roof(gold, paint, 0, cy, w + 2, d + 2,
+                     pod + bh + rise + 1.5, pod + bh + rise * 1.8, 1.4, 1.4)
+
+    # 中轴建筑群: 午门 -> 太和门 -> 太和殿(existing) -> 中和殿 -> 保和殿
+    # -> 乾清宫 -> 御花园
+    hall(-330, 60, 20, 12, 6, True)
+    for s in (-1, 1):
+        red.box((s * 80, -330, 8), (60, 14, 12))
+        hip_roof(gold, paint, s * 80, -330, 64, 18, 14, 19, 1.4, 1.6)
+    hall(-150, 44, 20, 12, 6)
+    hall(60, 24, 24, 9, 4.5)
+    hall(110, 40, 20, 12, 6)
+    hall(200, 44, 22, 12, 6)
+    for k in range(4):
+        px = (k - 1.5) * 40
+        stone.box((px, 300, 1.0), (14, 14, 2.0))
+        hip_roof(gold, paint, px, 300, 16, 16, 5.0, 9.0, 1.0, 1.2)
+
     root = bpy.data.objects.new(spec["name"], None)
     bpy.context.collection.objects.link(root)
     for b in B.values():

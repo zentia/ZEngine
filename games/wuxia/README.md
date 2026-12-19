@@ -106,7 +106,9 @@ The landmark now prefers `assets/forbidden_city.glb`, baked by Blender from
 `art/spec/forbidden_city.json` + `art/gen/build_forbidden_city.py`: real-scale
 太和殿 (double-eave hip roof with glazed tile ridges, dougong brackets, lattice
 windows, three-tier 须弥座 terrace and balustrades), 961 x 753 m palace walls and
-corner towers, merged into 5 material meshes (5790 faces). The parametric
+corner towers, the full central axis (午门/太和门/中和殿/保和殿/乾清宫/御花园),
+金水桥 + 内金水河 + 筒子河, and 金砖广场 paving covering the terrain colours,
+merged into 7 material meshes (11544 faces). The parametric
 assembly below remains as a fallback when the GLB is absent.
 
 [scripts/forbidden_city.gd](scripts/forbidden_city.gd) builds a metre-scale
