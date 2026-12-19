@@ -40,6 +40,7 @@ var world_env: Environment
 var sky_ground: Sky
 var sky_space: Sky
 var camera_rig: Node3D
+var cloud_shell: MeshInstance3D
 var orbit_view := false
 var orbit_zoom := 2.6
 var orbit_lon := 1.90
@@ -200,6 +201,57 @@ func _build_world() -> void:
     planet.name = "Planet"
     add_child(planet)
 
+    # Cloud shell: same equirectangular convention, texture red channel as alpha.
+    var clouds := MeshInstance3D.new()
+    clouds.name = "Clouds"
+    var cm := SphereMesh.new()
+    cm.radius = PLANET_RADIUS + 300.0
+    cm.height = cm.radius * 2.0
+    cm.radial_segments = 64
+    cm.rings = 32
+    clouds.mesh = cm
+    var csh := Shader.new()
+    csh.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_back, depth_draw_never;
+uniform sampler2D cloud_tex;
+void fragment() {
+    float c = texture(cloud_tex, UV).r;
+    ALBEDO = vec3(1.0);
+    ALPHA = smoothstep(0.25, 0.85, c) * 0.7;
+}
+"""
+    var csm := ShaderMaterial.new()
+    csm.shader = csh
+    csm.set_shader_parameter("cloud_tex", load("res://assets/clouds.png"))
+    clouds.material_override = csm
+    add_child(clouds)
+    cloud_shell = clouds
+
+    # Atmosphere rim: additive Fresnel glow on the back faces of a larger shell.
+    var atmo := MeshInstance3D.new()
+    atmo.name = "Atmosphere"
+    var am := SphereMesh.new()
+    am.radius = PLANET_RADIUS + 500.0
+    am.height = am.radius * 2.0
+    am.radial_segments = 64
+    am.rings = 32
+    atmo.mesh = am
+    var ash := Shader.new()
+    ash.code = """
+shader_type spatial;
+render_mode cull_front, unshaded, blend_add, depth_draw_never;
+void fragment() {
+    float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 3.0);
+    ALBEDO = vec3(0.25, 0.55, 1.0);
+    ALPHA = rim * 0.55;
+}
+"""
+    var asm := ShaderMaterial.new()
+    asm.shader = ash
+    atmo.material_override = asm
+    add_child(atmo)
+
     player = CharacterBody3D.new()
     player.set_script(load("res://scripts/player.gd"))
     player.position = sphere_pos(1.90, 0.60)
@@ -298,6 +350,8 @@ func _advance_chapter() -> void:
         print("[WanderingBlade] Chapter 3 - The Blade Rests. Court cleared, ", hp, " hp left.")
 
 func _process(delta: float) -> void:
+    if cloud_shell != null:
+        cloud_shell.rotate_y(delta * 0.0006)
     if orbit_view and orbit_spin:
         rotate_orbit(delta * 0.06, 0.0)
     strike_cooldown = max(0.0, strike_cooldown - delta)

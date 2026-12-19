@@ -63,6 +63,9 @@ wheel (or `zoom_orbit()`), clamped to 1.3..8.0 planet radii; HUD shows ZOOM.
 Orbit view also swaps the sky to a `PanoramaSkyMaterial` using
 `assets/starfield.png` (4096x2048 galaxy starfield) for a universe backdrop,
 with flat ambient light; the surface view keeps the procedural blue sky.
+A cloud shell (`assets/clouds.png`, 4096x2048) uses a shader that reads the
+texture's red channel as alpha and slowly rotates; a slightly larger
+`cull_front` additive Fresnel shell draws the blue atmospheric rim.
 It is rotatable too: single-finger drag (or arrow keys) changes orbit lon/lat,
 and 转 / keyboard R toggles slow auto-spin; `rotate_orbit()` clamps latitude.
 Split scripts: `player.gd`, `warden.gd`, `camera_rig.gd`, `hud.gd`, `minimap.gd`,
