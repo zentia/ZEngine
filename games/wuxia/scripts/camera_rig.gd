@@ -10,14 +10,25 @@ func _process(delta: float) -> void:
     if cam == null: return
     var up := target.global_position.normalized()
     if orbit_view:
-        # Space view: pull out to 2.6 radii and look at the planet centre,
-        # with the north pole (Godot +Y) up.
+        # Orbit camera motion: interpolate along the SPHERE (slerp of the
+        # radial direction), never as a straight 3D lerp - a chord would cut
+        # through the globe when lon/lat changes quickly. Radius is clamped
+        # above the tallest terrain so rotation cannot clip into mountains.
         var lon: float = director.orbit_lon
         var lat: float = director.orbit_lat
         var dir := Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon))
-        var want: Vector3 = dir * (float(director.PLANET_RADIUS) * float(director.orbit_zoom))
-        global_position = global_position.lerp(want, clamp(delta * 3.0, 0.0, 1.0))
-        cam.far = maxf(60000.0, float(director.orbit_zoom) * float(director.PLANET_RADIUS) * 1.6)
+        var r: float = float(director.PLANET_RADIUS)
+        var want_r: float = r * float(director.orbit_zoom)
+        var min_r: float = r * 1.05
+        var t: float = clampf(delta * 3.0, 0.0, 1.0)
+        if global_position.length() < 1.0:
+            global_position = dir * want_r
+        else:
+            var cur_dir := global_position.normalized()
+            var new_dir := cur_dir.slerp(dir, t)
+            var new_r: float = maxf(min_r, lerpf(global_position.length(), want_r, t))
+            global_position = new_dir * new_r
+        cam.far = maxf(60000.0, float(director.orbit_zoom) * r * 1.6)
         cam.look_at(Vector3.ZERO, Vector3(0, 1, 0))
     else:
         var b: Array = director.basis_at(up)

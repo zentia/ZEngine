@@ -63,6 +63,12 @@ func _process(_delta: float) -> bool:
     touch._on_touch(orbit_btn["pos"], true, 10)
     ok = ok and main.orbit_view
     touch._on_touch(orbit_btn["pos"], false, 10)
+    # Fast rotation must slerp along the sphere, never cut a chord into it.
+    var rig = main.camera_rig
+    for k in range(5):
+        main.orbit_lon += 1.2
+        rig._process(0.05)
+        ok = ok and rig.global_position.length() >= main.PLANET_RADIUS * 1.05
     var zin = touch.buttons[7]
     touch._on_touch(zin["pos"], true, 11)
     ok = ok and main.orbit_zoom < 2.6
