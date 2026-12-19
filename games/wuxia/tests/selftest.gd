@@ -27,6 +27,7 @@ func _process(_delta: float) -> bool:
     ok = ok and main.get_node_or_null("Clouds") != null
     ok = ok and main.get_node_or_null("Atmosphere") != null
     ok = ok and main.cloud_shell.material_override is StandardMaterial3D
+    ok = ok and main.get_node_or_null("Atmosphere").material_override is ShaderMaterial
 
     # Spherical navigation: moving along a tangent keeps us on the globe.
     var p0: Vector3 = main.player.position

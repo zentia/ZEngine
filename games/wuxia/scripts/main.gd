@@ -216,16 +216,17 @@ func _build_world() -> void:
     cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     cmat.cull_mode = BaseMaterial3D.CULL_BACK
     cmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-    cmat.albedo_color = Color(1, 1, 1, 0.9)
+    cmat.albedo_color = Color(1, 1, 1, 0.55)
     clouds.material_override = cmat
     add_child(clouds)
     cloud_shell = clouds
 
-    # Atmosphere rim: additive Fresnel glow on the back faces of a larger shell.
+    # Atmosphere: thin additive rim just above the highest terrain, with a
+    # sun-facing modulation (brighter on the day side).
     var atmo := MeshInstance3D.new()
     atmo.name = "Atmosphere"
     var am := SphereMesh.new()
-    am.radius = PLANET_RADIUS + 500.0
+    am.radius = PLANET_RADIUS + 160.0
     am.height = am.radius * 2.0
     am.radial_segments = 64
     am.rings = 32
@@ -234,14 +235,17 @@ func _build_world() -> void:
     ash.code = """
 shader_type spatial;
 render_mode cull_front, unshaded, blend_add, depth_draw_never;
+uniform vec3 sun_dir;
 void fragment() {
-    float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 3.0);
-    ALBEDO = vec3(0.25, 0.55, 1.0);
-    ALPHA = rim * 0.55;
+    float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 6.0);
+    float sun = clamp(dot(normalize(NORMAL), normalize(sun_dir)) * 0.5 + 0.5, 0.15, 1.0);
+    ALBEDO = vec3(0.30, 0.62, 1.0);
+    ALPHA = rim * 0.35 * sun;
 }
 """
     var asm := ShaderMaterial.new()
     asm.shader = ash
+    asm.set_shader_parameter("sun_dir", Vector3(0.45, 0.55, 0.70))
     atmo.material_override = asm
     add_child(atmo)
 
