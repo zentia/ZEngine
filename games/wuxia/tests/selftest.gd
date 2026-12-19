@@ -78,8 +78,19 @@ func _process(_delta: float) -> bool:
     main.orbit_zoom = 2.6
     main.toggle_surface()
     ok = ok and main.surface_mode
+    ok = ok and main.surface_world.get_node_or_null("SurfacePlayer/SurfaceHero") != null
+    main.surface_world.set_first_person(true)
+    ok = ok and main.surface_world.first_person
+    main.surface_world.set_first_person(false)
     main.toggle_surface()
     ok = ok and not main.surface_mode
+    main.orbit_zoom = 1.25
+    main.orbit_view = true
+    touch._on_touch(zin["pos"], true, 13)
+    ok = ok and main.surface_mode  # zoom-in at the limit lands on the surface
+    touch._on_touch(zin["pos"], false, 13)
+    main.toggle_surface()
+    main.orbit_zoom = 2.6
     main.zoom_orbit(2.0)
     ok = ok and main.orbit_zoom > 15.0
     main.zoom_orbit(100.0)

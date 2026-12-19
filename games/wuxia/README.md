@@ -54,6 +54,9 @@ detail, colour vertices from the real daymap, and place 20 m MultiMesh trees on
 green biome pixels. Moving 256 m recentres the origin and rebuilds blocks
 (floating origin). 地 toggles this mode vs. the global orbit preview; joystick
 or WASD walks, Shift sprints.
+In orbit view, pressing + at the closest zoom (1.25 radii) also lands directly
+in this surface mode. Inside surface mode + switches to a first-person
+eye-height (1.7 m) view of the 1.8 m hero, - returns to third person.
 The surface has smooth normals and a constant sea level; sea/coast/river/lake
 faces use a second `Earth_Ocean` material on the same daymap (roughness 0.22,
 metallic 0.15) for a water-like sheen instead of faceted blue blocks.

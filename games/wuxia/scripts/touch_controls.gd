@@ -160,9 +160,16 @@ func _press(id: String, down: bool) -> void:
         "orbit":
             if down: director.toggle_orbit()
         "zoom_in":
-            if down: director.zoom_orbit(-0.25)
+            if down:
+                if director.surface_mode: director.surface_world.set_first_person(true)
+                elif director.orbit_view and director.orbit_zoom <= 1.2501:
+                    # Zooming past the global preview lands in the 1:1 surface view.
+                    director.toggle_surface()
+                else: director.zoom_orbit(-0.25)
         "zoom_out":
-            if down: director.zoom_orbit(0.25)
+            if down:
+                if director.surface_mode: director.surface_world.set_first_person(false)
+                else: director.zoom_orbit(0.25)
         "spin":
             if down: director.toggle_spin()
         "surface":

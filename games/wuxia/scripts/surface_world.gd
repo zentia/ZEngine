@@ -25,6 +25,8 @@ var lut_h := 0
 var relief := 500.0
 var daymap: Image
 var rebuild_accum := 0.0
+var first_person := false
+var last_dir := Vector2(0, 1)
 
 func _ready() -> void:
     _load_data()
@@ -34,12 +36,23 @@ func _ready() -> void:
     surface_player = CharacterBody3D.new()
     surface_player.name = "SurfacePlayer"
     add_child(surface_player)
+    var hero_scene := load("res://assets/hero.glb") as PackedScene
+    if hero_scene != null:
+        var hero := hero_scene.instantiate()
+        hero.name = "SurfaceHero"
+        surface_player.add_child(hero)
     surface_cam = Camera3D.new()
     surface_cam.name = "SurfaceCamera"
     surface_cam.fov = 68.0
     surface_cam.far = 60000.0
     add_child(surface_cam)
     rebuild()
+
+func set_first_person(v: bool) -> void:
+    first_person = v
+    var hero := surface_player.get_node_or_null("SurfaceHero")
+    if hero != null: hero.visible = not v
+    print("[WanderingBlade] surface first_person=", v)
 
 func _load_data() -> void:
     var f := FileAccess.open("res://assets/elevation_lut.json", FileAccess.READ)
@@ -240,5 +253,13 @@ func _process(delta: float) -> void:
         local_pos = Vector3.ZERO
         rebuild_accum = 0.0
         rebuild()
-    surface_cam.global_position = local_pos + Vector3(0, 22, 16)
-    surface_cam.look_at(local_pos + Vector3(0, 2, 0), Vector3(0, 1, 0))
+    if dir.length() > 0.05:
+        last_dir = dir.normalized()
+    if first_person:
+        var eye := local_pos + Vector3(0, 1.7, 0)
+        var fwd := Vector3(last_dir.x, 0, -last_dir.y).normalized()
+        surface_cam.global_position = eye
+        surface_cam.look_at(eye + fwd * 100.0, Vector3(0, 1, 0))
+    else:
+        surface_cam.global_position = local_pos + Vector3(0, 22, 16)
+        surface_cam.look_at(local_pos + Vector3(0, 2, 0), Vector3(0, 1, 0))
