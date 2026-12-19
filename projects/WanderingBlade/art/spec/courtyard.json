@@ -1,0 +1,25 @@
+{
+  "schema": "zengine.blender-asset-spec/v1",
+  "name": "WanderingBlade_Courtyard",
+  "description": "Walled stone courtyard: tiled floor, central path, vermilion pillars, eaves, bamboo and lanterns.",
+  "units": "meters",
+  "palette": {
+    "stone": [0.42, 0.44, 0.42, 1.0],
+    "path": [0.62, 0.60, 0.54, 1.0],
+    "wall": [0.30, 0.32, 0.34, 1.0],
+    "pillar": [0.55, 0.13, 0.12, 1.0],
+    "roof": [0.18, 0.20, 0.25, 1.0],
+    "bamboo": [0.20, 0.42, 0.20, 1.0],
+    "lantern": [0.95, 0.55, 0.22, 1.0]
+  },
+  "layout": {
+    "extent": 16.0,
+    "floor_tiles": 4,
+    "wall_height": 3.2,
+    "wall_thickness": 0.35,
+    "pillar_count": 4,
+    "bamboo_clusters": 8,
+    "lanterns": 4
+  },
+  "export": { "format": "GLB", "apply_modifiers": true }
+}

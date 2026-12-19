@@ -1,0 +1,19 @@
+{
+  "schema": "zengine.blender-asset-spec/v1",
+  "name": "WanderingBlade_Warden",
+  "description": "Low-poly stone warden: one GLB, instantiated six times with different stances in Godot.",
+  "units": "meters",
+  "palette": {
+    "stone": [0.46, 0.48, 0.50, 1.0],
+    "armour": [0.62, 0.64, 0.68, 1.0],
+    "blade": [0.72, 0.75, 0.80, 1.0],
+    "sigil": [0.20, 0.55, 0.62, 1.0]
+  },
+  "proportions": {
+    "height": 1.9,
+    "shoulder_width": 0.60,
+    "head_radius": 0.13,
+    "blade_length": 0.95
+  },
+  "export": { "format": "GLB", "apply_modifiers": true }
+}
