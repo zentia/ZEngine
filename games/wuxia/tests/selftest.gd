@@ -79,6 +79,11 @@ func _process(_delta: float) -> bool:
     main.toggle_surface()
     ok = ok and main.surface_mode
     ok = ok and main.surface_world.get_node_or_null("SurfacePlayer/SurfaceHero") != null
+    main.surface_world._process(0.016)
+    ok = ok and absf(main.surface_world.surface_cam.global_position.y -
+                     main.surface_world.local_pos.y - 22.0) < 1.0
+    main.surface_world._process(0.016)
+    ok = ok and main.surface_world.local_pos.y > 100.0
     main.surface_world.set_first_person(true)
     ok = ok and main.surface_world.first_person
     main.surface_world.set_first_person(false)

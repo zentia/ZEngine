@@ -54,6 +54,7 @@ detail, colour vertices from the real daymap, and place 20 m MultiMesh trees on
 green biome pixels. Moving 256 m recentres the origin and rebuilds blocks
 (floating origin). 地 toggles this mode vs. the global orbit preview; joystick
 or WASD walks, Shift sprints.
+Recentring uses horizontal travel only (altitude alone must not trigger it).
 In orbit view, pressing + at the closest zoom (1.25 radii) also lands directly
 in this surface mode. Inside surface mode + switches to a first-person
 eye-height (1.7 m) view of the 1.8 m hero, - returns to third person.

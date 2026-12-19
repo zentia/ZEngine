@@ -245,12 +245,15 @@ func _process(delta: float) -> void:
     # Double-precision globe position, advanced from local movement.
     player_lon = origin_lon + local_pos.x / (EARTH_R * cos(origin_lat))
     player_lat = origin_lat + local_pos.z / EARTH_R
-    rebuild_accum = local_pos.length()
+    # Only HORIZONTAL travel triggers recentring - altitude (up to 8848 m)
+    # must never be mistaken for player movement.
+    rebuild_accum = Vector2(local_pos.x, local_pos.z).length()
     if rebuild_accum > REBUILD_DIST:
         # Floating origin: recentre everything on the player.
         origin_lon = player_lon
         origin_lat = player_lat
         local_pos = Vector3.ZERO
+        local_pos.y = height_at_local(0.0, 0.0)
         rebuild_accum = 0.0
         rebuild()
     if dir.length() > 0.05:
