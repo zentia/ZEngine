@@ -68,7 +68,10 @@ func toggle_orbit() -> void:
     print("[WanderingBlade] orbit view=", orbit_view)
 
 func zoom_orbit(delta: float) -> void:
-    orbit_zoom = clampf(orbit_zoom + delta, 1.3, 8.0)
+    # Multiplicative (exponential) zoom: one step is a constant ratio at any
+    # scale. Only physical limits remain: stay outside the surface, and keep
+    # float32 depth usable (camera far grows with the zoom, see camera_rig.gd).
+    orbit_zoom = clampf(orbit_zoom * exp(delta), 1.0005, 100000.0)
 
 func rotate_orbit(dlon: float, dlat: float) -> void:
     orbit_lon = fmod(orbit_lon + dlon + PI, 2.0 * PI) - PI
@@ -89,9 +92,9 @@ func _input(event: InputEvent) -> void:
         elif event.keycode == KEY_R: toggle_spin()
     elif event is InputEventMouseButton and event.pressed and orbit_view:
         if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-            zoom_orbit(-0.3)
+            zoom_orbit(-0.22)
         elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-            zoom_orbit(0.3)
+            zoom_orbit(0.22)
 
 # --- spherical navigation -------------------------------------------------
 # Real elevation LUT (baked from art/elevation.jpg by build_planet.py), so the

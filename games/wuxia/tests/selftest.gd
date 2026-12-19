@@ -67,10 +67,13 @@ func _process(_delta: float) -> bool:
     touch._on_touch(zin["pos"], true, 11)
     ok = ok and main.orbit_zoom < 2.6
     touch._on_touch(zin["pos"], false, 11)
+    main.orbit_zoom = 2.6
+    main.zoom_orbit(2.0)
+    ok = ok and main.orbit_zoom > 15.0
     main.zoom_orbit(100.0)
-    ok = ok and main.orbit_zoom <= 8.0
+    ok = ok and main.orbit_zoom <= 100000.0 and main.orbit_zoom > 1000.0
     main.zoom_orbit(-100.0)
-    ok = ok and main.orbit_zoom >= 1.3
+    ok = ok and main.orbit_zoom >= 1.0005 and main.orbit_zoom < 2.0
     main.rotate_orbit(0.5, 0.2)
     ok = ok and main.orbit_lat > 0.6
     var spin_btn = touch.buttons[9]

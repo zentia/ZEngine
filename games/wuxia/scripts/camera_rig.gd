@@ -17,10 +17,12 @@ func _process(delta: float) -> void:
         var dir := Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon))
         var want: Vector3 = dir * (float(director.PLANET_RADIUS) * float(director.orbit_zoom))
         global_position = global_position.lerp(want, clamp(delta * 3.0, 0.0, 1.0))
+        cam.far = maxf(60000.0, float(director.orbit_zoom) * float(director.PLANET_RADIUS) * 1.6)
         cam.look_at(Vector3.ZERO, Vector3(0, 1, 0))
     else:
         var b: Array = director.basis_at(up)
         var north: Vector3 = b[1]
         var want := target.global_position + up * 22.0 - north * 16.0
         global_position = global_position.lerp(want, clamp(delta * 4.0, 0.0, 1.0))
+        cam.far = 60000.0
         cam.look_at(target.global_position + up * 1.0, up)

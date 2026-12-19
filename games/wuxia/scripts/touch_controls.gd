@@ -159,8 +159,8 @@ func _press(id: String, down: bool) -> void:
         "orbit":
             if down: director.toggle_orbit()
         "zoom_in":
-            if down: director.zoom_orbit(-0.4)
+            if down: director.zoom_orbit(-0.25)
         "zoom_out":
-            if down: director.zoom_orbit(0.4)
+            if down: director.zoom_orbit(0.25)
         "spin":
             if down: director.toggle_spin()
