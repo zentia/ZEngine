@@ -1,0 +1,43 @@
+name: Godot Web Export (Wandering Blade)
+
+# 阶段 1：产物交给手机 WebView 跑，不改 workbuddy-android 的 APK 构建。
+# 设备侧触发：node scripts/ai_loop.mjs --trigger-only --workflow build_godot_web.yml
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        # Godot 工程自带资源，不需要 zengine 的 C++ 子模块
+
+      - name: Install Godot 4.3 + Web templates
+        run: |
+          curl -fsSL -o /tmp/godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot-bin
+          curl -fsSL -o /tmp/templates.tpz \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q -o /tmp/templates.tpz 'templates/version.txt' 'templates/web*' -d /tmp/tpl
+          cp -r /tmp/tpl/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
+
+      - name: Export Web
+        run: |
+          mkdir -p artifact
+          /tmp/godot-bin/Godot_v4.3-stable_linux.x86_64 \
+            --headless --path games/wuxia \
+            --export-release "Web" "$PWD/artifact/index.html"
+          ls -lh artifact/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wanderingblade-web-${{ github.run_number }}
+          path: artifact/
+          retention-days: 14
+          if-no-files-found: error

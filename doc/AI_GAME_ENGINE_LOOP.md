@@ -50,6 +50,24 @@ codebuddy --settings '{"enableAllProjectMcpServers": true}' -p \
 
 在设备上，workbuddy-android 的 CLI 已启用 `--auth password`：调 `/api/v1/*` 要带 `gateway_session` Cookie 或 `Authorization: Bearer <password>`（密码由 CLI 启动时生成，App 首次自动登录并保存 30 天会话）。
 
+## 阶段 1：Godot Web 导出（推荐主线）
+
+按"手机版 AI 游戏引擎"选型，引擎侧用 `games/wuxia` 的 Godot 4.3 工程（GL Compatibility、纯文本 GDScript / `.tscn`），AI 侧仍是 WorkBuddy CLI。这一步**不改 `workbuddy-android` 的 APK 构建**。
+
+- `games/wuxia/export_presets.cfg` 新增 `Web` preset
+- `.github/workflows/build_godot_web.yml`：`workflow_dispatch` → 云端 Godot 4.3 headless 导出 Web 产物 → `upload-artifact`（`wanderingblade-web-<run_number>`）
+- `scripts/godot_web_serve.mjs`：设备侧 Node 静态服务（默认目录 `/sdcard/Download/DSH-Go/godot-web`、端口 18082），带 COOP/COEP 头供 wasm 多线程使用
+
+闭环：
+
+1. `node scripts/ai_loop.mjs --trigger-only --workflow build_godot_web.yml`
+2. Actions 下载 artifact 并解压到 `/sdcard/Download/DSH-Go/godot-web`
+3. `node scripts/godot_web_serve.mjs`（可用 `/api/v1/process/*` 常驻）
+4. WebView 打开 `http://127.0.0.1:18082/` —— `MainActivity.routeUrl` 把本机地址留在 WebView 内
+5. AI 改 `scripts/*.gd` / `scenes/*.tscn` → 重导 `.pck` → 替换 → reload
+
+下一步才是单 APK 合并（Godot `.so` + `.pck` + dex 并入 `workbuddy-android/build.sh`，锁 `targetSdk=28`、双 Activity）。
+
 ## 出包 workflow
 
 `.github/workflows/build_device_artifact.yml` 是设备侧 `--trigger` / MCP `trigger_build` 的默认目标：
