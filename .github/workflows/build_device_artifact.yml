@@ -30,7 +30,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build cmake python3
+          sudo apt-get install -y ninja-build cmake python3 xz-utils
 
       - name: Setup emsdk
         run: |

@@ -93,6 +93,17 @@ if(PAPI_TYPE STREQUAL "quickjs")
         add_subdirectory(puerts/unity/native/papi-quickjs)
         set_target_properties(PapiQuickjs PROPERTIES FOLDER ${third_party_folder}/puerts)
         configure_puerts_output(PapiQuickjs)
+        # Emscripten clang does not implicitly pull in the headers these two
+        # puerts targets rely on (PString.h uses malloc/free, TypeInfo.hpp uses
+        # std::is_fundamental). Scope the workaround to the targets only --
+        # forcing <type_traits> globally makes libc++'s non-qualified swap()
+        # ambiguous with EASTL's global swap in ZRuntime.
+        if(EMSCRIPTEN AND TARGET PuertsCore)
+            # One -include (CMake de-duplicates repeated -include options);
+            # the header itself guards the C++-only include.
+            target_compile_options(PuertsCore PRIVATE
+                "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/emscripten_compat.h")
+        endif()
     endif()
 elseif(PAPI_TYPE STREQUAL "v8")
     # Note: puerts' papi-v8 CMakeLists declares the target as PapiV8 (capital V)

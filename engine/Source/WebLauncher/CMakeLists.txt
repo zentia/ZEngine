@@ -20,7 +20,7 @@ endif()
 set(TARGET_NAME ZWebLauncher)
 
 set(WEBLAUNCHER_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Main.cpp"
 )
 set(WEBLAUNCHER_SHELL "${CMAKE_CURRENT_SOURCE_DIR}/shell.html")
 
@@ -47,7 +47,7 @@ target_link_libraries(${TARGET_NAME} PRIVATE ZRuntime)
 
 # ---------------------------------------------------------------------------
 # Reuse the shared precompiled header so this TU sees the same EASTL / std /
-# rapidjson configuration as the rest of the engine. Without this main.cpp
+# rapidjson configuration as the rest of the engine. Without this Main.cpp
 # would pull in headers that depend on PCH-supplied symbols (eastl::*,
 # std::unordered_set forward-includes, etc.) and fail to compile.
 # Mirrors the desktop Launcher in engine/Source/Launcher/CMakeLists.txt.
@@ -116,7 +116,7 @@ target_link_options(${TARGET_NAME} PRIVATE ${_WEB_LINK_FLAGS})
 unset(_WEB_LINK_FLAGS)
 
 # Rebuild whenever the shell template changes.
-set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp"
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Main.cpp"
     APPEND PROPERTY OBJECT_DEPENDS "${WEBLAUNCHER_SHELL}")
 
 # Make sure the per-config bin/ directory exists for the .html/.js/.wasm trio
