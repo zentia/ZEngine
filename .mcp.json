@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "zengine-device": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["scripts/device_mcp.mjs"],
+      "description": "设备侧编排：spec 校验 + 触发云端 CI（只需 Node 22，不依赖 Blender / RenderDoc / NDK）"
+    }
+  }
+}
