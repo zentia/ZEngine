@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_WORKFLOW = process.env.ZENGINE_WORKFLOW || 'packaged_player_e2e.yml';
+const DEFAULT_WORKFLOW = process.env.ZENGINE_WORKFLOW || 'build_device_artifact.yml';
 const DEFAULT_REPO = process.env.ZENGINE_REPO || 'zentia/zengine';
 
 /** 只做文本校验：spec JSON 可解析、TS 脚本目录可读 */

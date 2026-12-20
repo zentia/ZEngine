@@ -31,8 +31,8 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
    输出 `{"status":"ok","steps":["validate"],"validate":{"specs":[...],"scripts":[...]}}`；spec JSON 坏了会 `"status":"failed"` 并列出错误。
 3. **触发云端构建**：
    ```sh
-   node scripts/ai_loop.mjs --trigger                    # 校验后触发
-   node scripts/ai_loop.mjs --trigger-only --workflow build_android.yml --ref main
+   node scripts/ai_loop.mjs --trigger                    # 校验后触发出包 workflow
+   node scripts/ai_loop.mjs --trigger-only --ref main     # 跳过校验直接触发
    ```
    或直接让 CLI 调 MCP 工具 `mcp__zengine-device__trigger_build`（`validate_project`、`project_root` 同理）。
 4. **看结果、迭代**：CI 产物下载到 `/sdcard/Download`；用 CLI 读运行日志、把结论回写 spec / TS / shader，回到第 1 步。
@@ -50,9 +50,20 @@ codebuddy --settings '{"enableAllProjectMcpServers": true}' -p \
 
 在设备上，workbuddy-android 的 CLI 已启用 `--auth password`：调 `/api/v1/*` 要带 `gateway_session` Cookie 或 `Authorization: Bearer <password>`（密码由 CLI 启动时生成，App 首次自动登录并保存 30 天会话）。
 
+## 出包 workflow
+
+`.github/workflows/build_device_artifact.yml` 是设备侧 `--trigger` / MCP `trigger_build` 的默认目标：
+
+- `on: workflow_dispatch`，`config` 可选 debug / release / relwithdebinfo，默认 release
+- `ubuntu-24.04-arm` 上装 emsdk + ninja，`emcmake cmake --preset web_ninja_<config> -DPAPI_TYPE=quickjs`，构建 `ZWebLauncher`
+- 收集 `ZWebLauncher.html/.js/.wasm` 并 `upload-artifact`，产物名 `zengine-web-<config>-<run_number>`，保留 14 天
+
+在 Actions 页面把产物下载到 `/sdcard/Download`，由设备上的本地 HTTP 服务托管、WebView 打开即可。首次运行若 Emscripten 链接或子模块编译失败，按 Actions 日志调整 configure 参数。
+
 ## 已知边界 / 下一步
 
-- 目前 zengine 唯一支持 `workflow_dispatch` 的是 `packaged_player_e2e.yml`（Windows 上的打包玩家 E2E，**不产出可下载 artifact**）。因此现在的 `--trigger` 验证的是"手机 → CI"链路；要拿到可安装包，需新增一个出包 workflow（`ubuntu-24.04-arm` 上跑 `scripts/build_android_aarch64_apk.py` 或 Emscripten 构建 + `upload-artifact`）。
+- 这版出的是 **Web 静态产物**，`ZWebLauncher` 目前只是验证 WebGL2 上下文与链接图的最小宿主，不是完整游戏（见 `engine/Source/WebLauncher/CMakeLists.txt`）。要让 Web 版跑起 WanderingBlade，还需把游戏工程加载接进去。
+- 要拿到**可安装 APK**，需再加一个 android job：依赖 `scripts/build_android_aarch64_apk.py` 要求的 `libZGameAndroid.so`、NDK r27 的 `libc++_shared.so`、platform-34 的 `android.jar`、aapt v1 / zipalign / apksigner 和 `projects/DeviceSmoke` 工程，比 Web 线重得多。
 - 设备侧跑不了 Blender 生成 glb 与 RenderDoc 截帧分析（`renderdoc-mcp` 需要 `renderdoc.so` Python 模块）；这两件事要么放进 CI，要么暂不做。
 - 这是"改文本 → 云端出包 → 运行 → 再改文本"的**离线迭代**，不是运行时 AI 推理。要做运行时 AI，下一步是让 QuickJS/TS 脚本层通过本地 HTTP 调编排接口。
 

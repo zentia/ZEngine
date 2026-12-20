@@ -17,7 +17,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        workflow: { type: 'string', description: 'workflow 文件名，默认 packaged_player_e2e.yml' },
+        workflow: { type: 'string', description: 'workflow 文件名，默认 build_device_artifact.yml' },
         ref: { type: 'string', description: '分支，默认 main' },
       },
     },
